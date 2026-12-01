@@ -615,6 +615,13 @@ function createPeerConnection(remoteId, isInitiator) {
   }
 
   const pc = new RTCPeerConnection(rtcConfig);
+  console.log('PeerConnection oluşturuldu:', {
+    remoteId,
+    isInitiator,
+    hasLocalStream: Boolean(localStream),
+    videoTracks: localStream ? localStream.getVideoTracks().length : 0,
+    audioTracks: localStream ? localStream.getAudioTracks().length : 0
+  });
   peerConnections.set(remoteId, pc);
   iceStateById.set(remoteId, pc.iceConnectionState || 'new');
 
@@ -662,6 +669,16 @@ function createPeerConnection(remoteId, isInitiator) {
 }
 
 function syncPeerConnectionsForSeats() {
+  console.log('syncPeerConnectionsForSeats çalıştı:', {
+    selfId,
+    selfSeat,
+    seats: seatsState.map((s) => ({
+      seat: s.seat,
+      occupied: s.occupied,
+      playerId: s.playerId
+    }))
+  });
+
   if (!selfId) return;
   seatsState.forEach((s) => {
     if (s.occupied && s.playerId && s.playerId !== selfId) {
