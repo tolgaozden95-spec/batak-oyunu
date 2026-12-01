@@ -27,6 +27,10 @@ const scoreModal = document.getElementById('score-modal');
 const scoreModalBody = document.getElementById('score-modal-body');
 const openScoreBtn = document.getElementById('open-score-btn');
 const closeScoreBtn = document.getElementById('close-score-btn');
+
+const dealOverlay = document.getElementById('deal-overlay');
+const dealDeckStage = document.getElementById('deal-deck-stage');
+
 const slamOverlay = document.getElementById('slam-overlay');
 const slamBanner = document.getElementById('slam-banner');
 const slamTitle = document.getElementById('slam-title');
@@ -54,7 +58,7 @@ const bidSubInfo = document.getElementById('bid-sub-info');
 const passBidBtn = document.getElementById('pass-bid-btn');
 const bidNumBtns = document.querySelectorAll('.bid-num-btn');
 const trumpPanel = document.getElementById('trump-panel');
-const trumpBtns = document.querySelectorAll('.trump-btn');
+const trumpBtns = document.querySelectorAll('.trump-big-btn');
 const openGiftBtn = document.getElementById('open-gift-btn');
 const closeGiftBtn = document.getElementById('close-gift-btn');
 const giftPopover = document.getElementById('gift-popover');
@@ -135,6 +139,37 @@ function getVisualSlotBySeat(seatNum) {
     3: 4
   };
   return mapByOffset[offset] || seatNum;
+}
+
+function triggerDealAnimation() {
+  if (!dealOverlay || !dealDeckStage) return;
+  dealDeckStage.innerHTML = '';
+  dealOverlay.classList.remove('hidden');
+
+  const targets = [
+    { x: 0, y: -210, rot: -14 },
+    { x: -170, y: -30, rot: -26 },
+    { x: 170, y: -30, rot: 26 },
+    { x: 0, y: 210, rot: 12 }
+  ];
+
+  const cardCount = 16;
+  for (let i = 0; i < cardCount; i++) {
+    const t = targets[i % targets.length];
+    const el = document.createElement('div');
+    el.className = 'dealing-card';
+    el.style.setProperty('--deal-x', `${t.x}px`);
+    el.style.setProperty('--deal-y', `${t.y}px`);
+    el.style.setProperty('--deal-rot', `${t.rot}deg`);
+    el.style.animationDelay = `${i * 42}ms`;
+    dealDeckStage.appendChild(el);
+  }
+
+  clearTimeout(triggerDealAnimation._timer);
+  triggerDealAnimation._timer = setTimeout(() => {
+    dealOverlay.classList.add('hidden');
+    dealDeckStage.innerHTML = '';
+  }, cardCount * 42 + 680);
 }
 
 function getAnimatedGiftSvg(giftId) {
@@ -536,6 +571,7 @@ function buildRowContainer(cards, rowClass, canPlay) {
     const cardEl = createCardElement(card, canPlay, (selectedCard) => {
       socket.emit('play-card', selectedCard.id);
     });
+    cardEl.classList.add('card-deal-pop');
 
     const offset = total > 1 ? (index - mid) / mid : 0;
     const rotDeg = isCompactMobile ? offset * 2.5 : offset * 5;
@@ -1251,6 +1287,8 @@ socket.on('round-started', (data) => {
   currentTrick = [];
   isCollectingTrick = false;
   tricksWonBySeat = { 1: 0, 2: 0, 3: 0, 4: 0 };
+
+  triggerDealAnimation();
 
   if (data.roundNumber > 1) {
     showToast(`Tur #${data.roundNumber} başladı! Kartlar dağıtıldı.`);

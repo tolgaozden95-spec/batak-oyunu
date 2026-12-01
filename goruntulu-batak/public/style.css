@@ -466,28 +466,37 @@ body {
   text-align: center;
 }
 
-/* Kartları kapatmayan büyük İHALEYE GİR paneli */
+/* Ekran Ortasında Kartları Kapatmayan İHALEYE GİR Overlay */
+.bid-center-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 32;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  background: rgba(4, 10, 7, 0.36);
+  pointer-events: none;
+}
+
 .bid-dock {
-  position: relative;
-  z-index: 12;
-  width: min(420px, calc(100vw - 24px));
-  margin: 6px auto 4px;
-  padding: 12px 14px;
-  border-radius: 16px;
-  background: rgba(10, 22, 16, 0.94);
-  border: 1px solid rgba(255, 209, 102, 0.35);
-  box-shadow: 0 14px 32px rgba(0, 0, 0, 0.55);
+  pointer-events: auto;
+  width: min(430px, calc(100vw - 24px));
+  padding: 16px 18px;
+  border-radius: 18px;
+  background: rgba(10, 22, 16, 0.96);
+  border: 2px solid rgba(255, 209, 102, 0.5);
+  box-shadow: 0 20px 48px rgba(0, 0, 0, 0.72);
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 10px;
-  flex-shrink: 0;
+  gap: 12px;
 }
 
 .bid-dock-title {
-  font-size: 16px;
+  font-size: 18px;
   font-weight: 900;
-  letter-spacing: 1.2px;
+  letter-spacing: 1.4px;
   color: #ffd166;
   text-align: center;
 }
@@ -495,17 +504,17 @@ body {
 .bid-quick-grid {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 8px;
+  gap: 10px;
   width: 100%;
 }
 
 .bid-num-btn {
-  min-height: 46px;
-  border-radius: 10px;
-  border: 2px solid rgba(255, 255, 255, 0.22);
+  min-height: 52px;
+  border-radius: 11px;
+  border: 2px solid rgba(255, 255, 255, 0.24);
   background: #f7faf8;
   color: #0b1610;
-  font-size: 18px;
+  font-size: 20px;
   font-weight: 900;
   cursor: pointer;
   transition: transform 0.12s ease, background 0.15s ease, border-color 0.15s ease;
@@ -532,20 +541,20 @@ body {
 }
 
 .bid-sub-info {
-  font-size: 11px;
+  font-size: 12px;
   color: #c5dbd0;
   text-align: center;
 }
 
 .bid-pass-btn {
   width: 100%;
-  max-width: 220px;
-  min-height: 42px;
+  max-width: 240px;
+  min-height: 44px;
   border-radius: 11px;
-  border: 1px solid rgba(255, 255, 255, 0.2);
-  background: rgba(200, 62, 59, 0.25);
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  background: rgba(200, 62, 59, 0.28);
   color: #ffe3e2;
-  font-size: 15px;
+  font-size: 16px;
   font-weight: 900;
   letter-spacing: 1px;
   cursor: pointer;
@@ -553,7 +562,7 @@ body {
 }
 
 .bid-pass-btn:hover:not(:disabled) {
-  background: rgba(200, 62, 59, 0.45);
+  background: rgba(200, 62, 59, 0.48);
 }
 
 .bid-pass-btn:active:not(:disabled) {
@@ -565,30 +574,136 @@ body {
   cursor: not-allowed;
 }
 
-.action-panel {
+/* Büyük Koz Seçme Ekranı ve Amblemleri */
+.trump-center-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 34;
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
   justify-content: center;
-  gap: 8px;
-  margin: 8px auto 0;
-  background: rgba(10, 21, 16, 0.88);
-  border: 1px solid rgba(255, 255, 255, 0.16);
-  padding: 8px 14px;
-  border-radius: 12px;
-  z-index: 5;
-  max-width: 94vw;
+  padding: 16px;
+  background: rgba(4, 10, 7, 0.52);
 }
 
-.trump-btn {
-  padding: 6px 10px;
-  border-radius: 8px;
-  border: 1px solid rgba(255, 255, 255, 0.22);
-  background: #1c3328;
-  color: #fff;
-  font-size: 12px;
-  font-weight: 700;
+.trump-dock {
+  width: min(480px, calc(100vw - 24px));
+  padding: 20px 18px;
+  border-radius: 20px;
+  background: rgba(11, 24, 18, 0.97);
+  border: 2px solid rgba(255, 209, 102, 0.55);
+  box-shadow: 0 22px 54px rgba(0, 0, 0, 0.78);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+}
+
+.trump-dock-title {
+  font-size: 18px;
+  font-weight: 900;
+  letter-spacing: 1px;
+  color: #ffd166;
+  text-align: center;
+}
+
+.trump-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  width: 100%;
+}
+
+.trump-big-btn {
+  min-height: 96px;
+  border-radius: 14px;
+  border: 2px solid rgba(255, 255, 255, 0.22);
+  background: #f8fbf9;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
   cursor: pointer;
+  transition: transform 0.14s ease, box-shadow 0.15s ease, border-color 0.15s ease;
+}
+
+.trump-big-btn:hover {
+  transform: translateY(-3px) scale(1.02);
+  border-color: #ffd166;
+  box-shadow: 0 12px 24px rgba(0, 0, 0, 0.45);
+}
+
+.trump-big-btn:active {
+  transform: scale(0.97);
+}
+
+.trump-big-btn.suit-spades,
+.trump-big-btn.suit-clubs {
+  color: #101814;
+}
+
+.trump-big-btn.suit-hearts,
+.trump-big-btn.suit-diamonds {
+  color: #c92a2a;
+}
+
+.trump-symbol {
+  font-size: 42px;
+  line-height: 1;
+}
+
+.trump-name {
+  font-size: 13px;
+  font-weight: 900;
+  letter-spacing: 0.8px;
+}
+
+/* Kart Dağıtma Animasyonu */
+.deal-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 36;
+  pointer-events: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+}
+
+.deal-deck-stage {
+  position: relative;
+  width: 100%;
+  height: 100%;
+}
+
+.dealing-card {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 52px;
+  height: 76px;
+  margin-left: -26px;
+  margin-top: -38px;
+  border-radius: 8px;
+  background: linear-gradient(135deg, #1d4ed8 0%, #991b1b 100%);
+  border: 2px solid #fde047;
+  box-shadow: 0 10px 22px rgba(0, 0, 0, 0.55);
+  animation: dealCardFlight 0.62s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+@keyframes dealCardFlight {
+  0% {
+    transform: translate(0px, 0px) rotate(0deg) scale(0.85);
+    opacity: 1;
+  }
+  70% {
+    opacity: 1;
+  }
+  100% {
+    transform: translate(var(--deal-x, 0px), var(--deal-y, 180px)) rotate(var(--deal-rot, 18deg)) scale(0.75);
+    opacity: 0;
+  }
 }
 
 .felt-table {
@@ -808,6 +923,21 @@ body {
 
 .playing-card:first-child {
   margin-left: 0;
+}
+
+.playing-card.card-deal-pop {
+  animation: handCardReveal 0.32s ease-out;
+}
+
+@keyframes handCardReveal {
+  0% {
+    opacity: 0;
+    transform: translateY(16px) scale(0.85);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(var(--fan-y, 0px)) rotate(var(--fan-rot, 0deg));
+  }
 }
 
 .trick-item .playing-card {
@@ -1079,13 +1209,12 @@ body {
 
   .bid-dock {
     width: calc(100vw - 16px);
-    padding: 10px 10px;
-    gap: 8px;
-    margin: 4px auto 2px;
+    padding: 12px 10px;
+    gap: 10px;
   }
 
   .bid-dock-title {
-    font-size: 14px;
+    font-size: 15px;
   }
 
   .bid-quick-grid {
@@ -1093,14 +1222,32 @@ body {
   }
 
   .bid-num-btn {
-    min-height: 42px;
-    font-size: 16px;
+    min-height: 44px;
+    font-size: 17px;
     border-radius: 9px;
   }
 
   .bid-pass-btn {
-    min-height: 38px;
+    min-height: 40px;
     font-size: 14px;
+  }
+
+  .trump-dock {
+    width: calc(100vw - 16px);
+    padding: 14px 12px;
+    gap: 10px;
+  }
+
+  .trump-dock-title {
+    font-size: 15px;
+  }
+
+  .trump-big-btn {
+    min-height: 82px;
+  }
+
+  .trump-symbol {
+    font-size: 34px;
   }
 
   .hand-row {
@@ -1125,15 +1272,5 @@ body {
 
   .card-suit-center {
     font-size: 17px;
-  }
-
-  .action-panel {
-    padding: 7px 10px;
-    gap: 6px;
-  }
-
-  .trump-btn {
-    padding: 5px 8px;
-    font-size: 11px;
   }
 }

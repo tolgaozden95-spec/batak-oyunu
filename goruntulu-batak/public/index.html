@@ -10,6 +10,11 @@
   <div class="ambient-glow glow-one"></div>
   <div class="ambient-glow glow-two"></div>
 
+  <!-- Kart Dağıtma Animasyon Katmanı -->
+  <div id="deal-overlay" class="deal-overlay hidden">
+    <div id="deal-deck-stage" class="deal-deck-stage"></div>
+  </div>
+
   <div id="slam-overlay" class="slam-overlay hidden">
     <div id="slam-banner" class="slam-banner">
       <div id="slam-title" class="slam-title">Ahahaha Pattttlattım seni!</div>
@@ -144,24 +149,44 @@
 
     <div id="toast-bar" class="toast-bar hidden"></div>
 
-    <div id="bid-panel" class="bid-dock hidden">
-      <div class="bid-dock-title">İHALEYE GİR</div>
-      <div id="bid-quick-grid" class="bid-quick-grid">
-        <button type="button" class="bid-num-btn" data-bid="8">8</button>
-        <button type="button" class="bid-num-btn" data-bid="9">9</button>
-        <button type="button" class="bid-num-btn" data-bid="10">10</button>
-        <button type="button" class="bid-num-btn" data-bid="11">11</button>
+    <!-- Ekran Ortasında Konumlanan İHALEYE GİR Paneli -->
+    <div id="bid-panel" class="bid-center-overlay hidden">
+      <div class="bid-dock">
+        <div class="bid-dock-title">İHALEYE GİR</div>
+        <div id="bid-quick-grid" class="bid-quick-grid">
+          <button type="button" class="bid-num-btn" data-bid="8">8</button>
+          <button type="button" class="bid-num-btn" data-bid="9">9</button>
+          <button type="button" class="bid-num-btn" data-bid="10">10</button>
+          <button type="button" class="bid-num-btn" data-bid="11">11</button>
+        </div>
+        <div id="bid-sub-info" class="bid-sub-info">İlk ihale: En az 8 girebilirsin</div>
+        <button id="pass-bid-btn" type="button" class="bid-pass-btn">PAS</button>
       </div>
-      <div id="bid-sub-info" class="bid-sub-info">İlk ihale: En az 8 girebilirsin</div>
-      <button id="pass-bid-btn" type="button" class="bid-pass-btn">PAS</button>
     </div>
 
-    <div id="trump-panel" class="action-panel hidden">
-      <span>İhale sende! Koz rengini seç:</span>
-      <button type="button" class="trump-btn" data-suit="spades">♠ Maça</button>
-      <button type="button" class="trump-btn" data-suit="hearts">♥ Kupa</button>
-      <button type="button" class="trump-btn" data-suit="diamonds">♦ Karo</button>
-      <button type="button" class="trump-btn" data-suit="clubs">♣ Sinek</button>
+    <!-- Büyük Koz Seçme Ekranı -->
+    <div id="trump-panel" class="trump-center-overlay hidden">
+      <div class="trump-dock">
+        <div class="trump-dock-title">İHALE SENDE • KOZ SEÇ</div>
+        <div class="trump-grid">
+          <button type="button" class="trump-big-btn suit-spades" data-suit="spades">
+            <span class="trump-symbol">♠</span>
+            <span class="trump-name">MAÇA</span>
+          </button>
+          <button type="button" class="trump-big-btn suit-hearts" data-suit="hearts">
+            <span class="trump-symbol">♥</span>
+            <span class="trump-name">KUPA</span>
+          </button>
+          <button type="button" class="trump-big-btn suit-diamonds" data-suit="diamonds">
+            <span class="trump-symbol">♦</span>
+            <span class="trump-name">KARO</span>
+          </button>
+          <button type="button" class="trump-big-btn suit-clubs" data-suit="clubs">
+            <span class="trump-symbol">♣</span>
+            <span class="trump-name">SİNEK</span>
+          </button>
+        </div>
+      </div>
     </div>
 
     <main class="felt-table">
