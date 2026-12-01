@@ -460,7 +460,12 @@ async function initMedia() {
     return true;
   } catch (err) {
     localStream = new MediaStream();
-    statusMsg.textContent = 'Kamera/mikrofon bulunamadı, görüntü/ses olmadan bağlanılıyor...';
+    const reason = err && err.name ? ` (${err.name})` : '';
+    const msg = `Kamera/mikrofon açılamadı${reason}. Tarayıcı izinlerini ve başka uygulamada açık olmadığını kontrol et.`;
+    statusMsg.textContent = msg;
+    if (typeof showToast === 'function' && tableApp && !tableApp.classList.contains('hidden')) {
+      showToast(msg);
+    }
     return true;
   }
 }
