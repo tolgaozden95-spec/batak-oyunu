@@ -17,11 +17,57 @@
     </div>
   </div>
 
-  <div id="seat-modal" class="modal">
+  <!-- Adım 1: Giriş Öncesi Masa Oluşturma ve Seçme Ekranı -->
+  <div id="room-modal" class="modal">
+    <div class="modal-card glass-panel" style="max-width: 520px; text-align: left;">
+      <div class="brand-tag" style="display: inline-block;">MASA LOBİSİ</div>
+      <h2 style="text-align: center;">Masa Oluştur veya Katıl</h2>
+      <p style="text-align: center;">Yeni bir özel masa açabilir veya açık masalardan birine girebilirsin.</p>
+
+      <div style="background: rgba(8, 17, 13, 0.65); border: 1px solid rgba(255,255,255,0.12); border-radius: 12px; padding: 12px; margin-bottom: 14px;">
+        <div style="font-size: 12px; font-weight: 700; color: #ffd166; margin-bottom: 8px;">Yeni Masa Oluştur</div>
+        <input id="room-name-input" type="text" maxlength="24" placeholder="Masa adı (ör. Akşam Masası)..." style="margin-bottom: 8px;" />
+        <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 10px;">
+          <input id="room-pass-input" type="password" maxlength="20" placeholder="Şifre (opsiyonel)" style="margin-bottom: 0;" />
+          <select id="room-mode-select" style="background: #070f0b; color: #fff; border: 1px solid rgba(255,255,255,0.2); border-radius: 11px; padding: 0 10px; font-size: 13px;">
+            <option value="paired-closed" selected>Eşli Batak (Kapalı)</option>
+            <option value="auction">İhaleli Batak</option>
+            <option value="spades">Koz Maça</option>
+          </select>
+        </div>
+        <button id="create-room-btn" type="button" class="btn-glow" style="width: 100%; padding: 10px;">Masa Oluştur ve Gir</button>
+      </div>
+
+      <div style="font-size: 12px; font-weight: 700; color: #bfd4c9; margin-bottom: 8px;">Açık Masalar</div>
+      <div id="rooms-list" style="display: flex; flex-direction: column; gap: 8px; max-height: 210px; overflow-y: auto;">
+        <div style="font-size: 12px; color: #9db8aa; text-align: center; padding: 12px;">Henüz açık masa yok. Yukarıdan yeni masa oluştur.</div>
+      </div>
+
+      <p id="room-status-msg" class="status-text" style="text-align: center;"></p>
+    </div>
+  </div>
+
+  <!-- Şifreli Masa Şifre Penceresi -->
+  <div id="password-modal" class="modal hidden">
+    <div class="modal-card glass-panel">
+      <div class="brand-tag">ŞİFRELİ MASA</div>
+      <h2 id="password-modal-title">Masa Şifresi</h2>
+      <p>Bu masaya girmek için masa şifresini yaz.</p>
+      <input id="join-pass-input" type="password" maxlength="20" placeholder="Masa şifresi..." />
+      <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 8px;">
+        <button id="cancel-pass-btn" type="button" class="secondary-btn" style="padding: 10px;">İptal</button>
+        <button id="confirm-pass-btn" type="button" class="btn-glow" style="padding: 10px;">Masaya Gir</button>
+      </div>
+      <p id="password-status-msg" class="status-text"></p>
+    </div>
+  </div>
+
+  <!-- Adım 2: Koltuk Seçimi veya İzleyici Girişi -->
+  <div id="seat-modal" class="modal hidden">
     <div class="modal-card glass-panel">
       <div class="brand-tag">ÖZEL VİDEO BATAK KULÜBÜ</div>
-      <h2>Masanın Başında Yerini Al</h2>
-      <p>Adını gir ve karşılıklı eşleşeceğin koltuğa otur.</p>
+      <h2 id="seat-modal-room-title">Masanın Başında Yerini Al</h2>
+      <p>Adını gir ve koltuğa otur ya da izleyici olarak masaya katıl.</p>
       <div class="team-legend">
         <span class="pill-a">Takım A: Koltuk 1 ↔ 3</span>
         <span class="pill-b">Takım B: Koltuk 2 ↔ 4</span>
@@ -34,6 +80,14 @@
         <button type="button" class="seat-pick-btn" data-seat="3">Koltuk 3 • Takım A</button>
         <button type="button" class="seat-pick-btn" data-seat="4">Koltuk 4 • Takım B</button>
       </div>
+
+      <button id="join-spectator-btn" type="button" class="secondary-btn" style="width: 100%; margin-top: 10px; padding: 10px;">
+        👀 İzleyici Olarak Gir
+      </button>
+
+      <button id="back-to-rooms-btn" type="button" class="ghost-btn" style="width: 100%; margin-top: 8px; padding: 8px;">
+        ← Masalar Listesine Dön
+      </button>
 
       <p id="status-msg" class="status-text"></p>
     </div>
@@ -51,7 +105,9 @@
   <div id="table-app" class="table-wrapper hidden">
     <header class="top-bar glass-bar">
       <div class="room-info">
+        <span id="room-badge" class="count-chip">Masa</span>
         <span id="player-count" class="count-chip">0/4</span>
+        <span id="spectator-count" class="count-chip">👀 0</span>
         <select id="mode-select">
           <option value="paired-closed" selected>Eşli Batak (Kapalı)</option>
           <option value="auction">İhaleli Batak</option>
@@ -82,6 +138,7 @@
         </div>
         <button id="toggle-cam-btn" type="button" class="ghost-btn">Kamera</button>
         <button id="toggle-mic-btn" type="button" class="ghost-btn">Mikrofon</button>
+        <button id="leave-room-btn" type="button" class="secondary-btn">Masadan Çık</button>
       </div>
     </header>
 

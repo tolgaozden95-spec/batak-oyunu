@@ -2,6 +2,7 @@ const express = require('express');
 const http = require('http');
 const { Server } = require('socket.io');
 const path = require('path');
+const crypto = require('crypto');
 
 const app = express();
 const server = http.createServer(app);
@@ -27,35 +28,65 @@ const GIFTS = {
 
 app.use(express.static(path.join(__dirname, 'public')));
 
-const playersBySeat = new Map();
-const socketToSeat = new Map();
+const rooms = new Map();
+const socketToRoom = new Map();
 
-let nextRoundTimeout = null;
+function createInitialGameState(mode = GAME_MODES.PAIRED_CLOSED) {
+  return {
+    mode,
+    phase: 'lobby',
+    dealerSeat: 1,
+    deck: [],
+    trumpSuit: mode === GAME_MODES.SPADES ? 'spades' : null,
+    leadSuit: null,
+    turnSeat: null,
+    trick: [],
+    highestBid: 0,
+    highestBidderSeat: null,
+    hasAnyBid: false,
+    passedSeats: new Set(),
+    contractTeam: null,
+    contractTarget: 0,
+    tricksWonBySeat: { 1: 0, 2: 0, 3: 0, 4: 0 },
+    scores: { teamA: 0, teamB: 0, soloBySeat: { 1: 0, 2: 0, 3: 0, 4: 0 } },
+    roundNumber: 0
+  };
+}
 
-const gameState = {
-  mode: GAME_MODES.PAIRED_CLOSED,
-  phase: 'lobby',
-  dealerSeat: 1,
-  deck: [],
-  trumpSuit: 'spades',
-  leadSuit: null,
-  turnSeat: null,
-  trick: [],
-  highestBid: 0,
-  highestBidderSeat: null,
-  hasAnyBid: false,
-  passedSeats: new Set(),
-  contractTeam: null,
-  contractTarget: 0,
-  tricksWonBySeat: { 1: 0, 2: 0, 3: 0, 4: 0 },
-  scores: { teamA: 0, teamB: 0, soloBySeat: { 1: 0, 2: 0, 3: 0, 4: 0 } },
-  roundNumber: 0
-};
+function createRoom({ name, password, mode, creatorSocketId }) {
+  const id = `masa-${crypto.randomBytes(3).toString('hex')}`;
+  const cleanName =
+    typeof name === 'string' && name.trim()
+      ? name.trim().slice(0, 24)
+      : `Özel Masa`;
+  const cleanPassword =
+    typeof password === 'string' && password.trim() ? password.trim().slice(0, 20) : '';
+  const initialMode = Object.values(GAME_MODES).includes(mode)
+    ? mode
+    : GAME_MODES.PAIRED_CLOSED;
 
-function clearNextRoundTimer() {
-  if (nextRoundTimeout) {
-    clearTimeout(nextRoundTimeout);
-    nextRoundTimeout = null;
+  const room = {
+    id,
+    name: cleanName,
+    password: cleanPassword,
+    hasPassword: Boolean(cleanPassword),
+    hostId: creatorSocketId || null,
+    playersBySeat: new Map(),
+    socketToSeat: new Map(),
+    spectators: new Map(), // socket.id -> { id, name }
+    nextRoundTimeout: null,
+    gameState: createInitialGameState(initialMode)
+  };
+
+  rooms.set(id, room);
+  return room;
+}
+
+function clearNextRoundTimer(room) {
+  if (!room) return;
+  if (room.nextRoundTimeout) {
+    clearTimeout(room.nextRoundTimeout);
+    room.nextRoundTimeout = null;
   }
 }
 
@@ -67,25 +98,85 @@ function getTeamBySeat(seat) {
   return seat === 1 || seat === 3 ? 'teamA' : 'teamB';
 }
 
-function getOrderedSeatsWithPlayers() {
+function getOrderedSeatsWithPlayers(room) {
   return [1, 2, 3, 4]
-    .map((s) => playersBySeat.get(s))
+    .map((s) => room.playersBySeat.get(s))
     .filter(Boolean);
 }
 
-function getPublicSeatsState() {
+function getPublicSeatsState(room) {
   return [1, 2, 3, 4].map((seat) => {
-    const p = playersBySeat.get(seat);
+    const p = room.playersBySeat.get(seat);
     return {
       seat,
       team: getTeamBySeat(seat),
       occupied: Boolean(p),
       playerId: p ? p.id : null,
       name: p ? p.name : null,
+      isHost: Boolean(p && p.id === room.hostId),
       handCount: p ? p.hand.length : 0,
-      tricksWon: gameState.tricksWonBySeat[seat] || 0
+      tricksWon: room.gameState.tricksWonBySeat[seat] || 0
     };
   });
+}
+
+function getSpectatorsList(room) {
+  return Array.from(room.spectators.values());
+}
+
+function getRoomListPayload() {
+  const list = [];
+  for (const room of rooms.values()) {
+    const occupiedCount = room.playersBySeat.size;
+    const hostPlayer = Array.from(room.playersBySeat.values()).find((p) => p.id === room.hostId);
+    list.push({
+      id: room.id,
+      name: room.name,
+      hasPassword: room.hasPassword,
+      mode: room.gameState.mode,
+      phase: room.gameState.phase,
+      playerCount: occupiedCount,
+      maxPlayers: MAX_PLAYERS,
+      spectatorCount: room.spectators.size,
+      hostName: hostPlayer ? hostPlayer.name : 'Kurucu Bekleniyor'
+    });
+  }
+  return list;
+}
+
+function broadcastRoomList() {
+  io.emit('rooms-updated', getRoomListPayload());
+}
+
+function ensureHostIsValid(room) {
+  if (!room) return;
+  const hostInSeat =
+    room.hostId && Array.from(room.playersBySeat.values()).some((p) => p.id === room.hostId);
+  if (hostInSeat) return;
+
+  const ordered = getOrderedSeatsWithPlayers(room);
+  room.hostId = ordered.length > 0 ? ordered[0].id : null;
+}
+
+function getRoomPayloadForClient(room, socketId) {
+  const seat = room.socketToSeat.get(socketId) || null;
+  const isSpectator = room.spectators.has(socketId);
+  return {
+    roomId: room.id,
+    roomName: room.name,
+    hasPassword: room.hasPassword,
+    hostId: room.hostId,
+    isHost: room.hostId === socketId,
+    isSpectator,
+    selfId: socketId,
+    selfSeat: seat,
+    mode: room.gameState.mode,
+    phase: room.gameState.phase,
+    trumpSuit: room.gameState.trumpSuit,
+    scores: room.gameState.scores,
+    seats: getPublicSeatsState(room),
+    spectators: getSpectatorsList(room)
+  };
 }
 
 function createDeck() {
@@ -190,108 +281,111 @@ function doesTrumpSlamOpponent(trick, leadSuit, trumpSuit, trumpCard, attackerSe
   return currentLeader;
 }
 
-function finalizeAuctionWinner(winnerSeat, bidAmount) {
-  gameState.highestBidderSeat = winnerSeat;
-  gameState.highestBid = bidAmount;
-  gameState.contractTarget = bidAmount;
-  gameState.contractTeam = getTeamBySeat(winnerSeat);
-  gameState.phase = 'choosing-trump';
-  gameState.turnSeat = winnerSeat;
+function finalizeAuctionWinner(room, bidAmount) {
+  const gs = room.gameState;
+  const winnerSeat = gs.highestBidderSeat;
+  gs.highestBid = bidAmount;
+  gs.contractTarget = bidAmount;
+  gs.contractTeam = getTeamBySeat(winnerSeat);
+  gs.phase = 'choosing-trump';
+  gs.turnSeat = winnerSeat;
 
-  io.emit('auction-completed', {
+  io.to(room.id).emit('auction-completed', {
     winnerSeat,
-    winnerName: playersBySeat.get(winnerSeat)?.name || `Koltuk ${winnerSeat}`,
+    winnerName: room.playersBySeat.get(winnerSeat)?.name || `Koltuk ${winnerSeat}`,
     bid: bidAmount,
-    contractTeam: gameState.contractTeam,
-    turnSeat: gameState.turnSeat
+    contractTeam: gs.contractTeam,
+    turnSeat: gs.turnSeat
   });
 }
 
-function advanceBidTurn() {
+function advanceBidTurn(room) {
+  const gs = room.gameState;
   const activeSeats = [1, 2, 3, 4].filter(
-    (s) => playersBySeat.has(s) && !gameState.passedSeats.has(s)
+    (s) => room.playersBySeat.has(s) && !gs.passedSeats.has(s)
   );
 
-  if (!gameState.hasAnyBid && gameState.passedSeats.size >= MAX_PLAYERS) {
-    const fallbackSeat = getRightSeat(gameState.dealerSeat);
-    finalizeAuctionWinner(fallbackSeat, 7);
+  if (!gs.hasAnyBid && gs.passedSeats.size >= MAX_PLAYERS) {
+    const fallbackSeat = getRightSeat(gs.dealerSeat);
+    gs.highestBidderSeat = fallbackSeat;
+    finalizeAuctionWinner(room, 7);
     return;
   }
 
-  if (gameState.hasAnyBid && activeSeats.length === 1 && activeSeats[0] === gameState.highestBidderSeat) {
-    finalizeAuctionWinner(gameState.highestBidderSeat, gameState.highestBid);
+  if (gs.hasAnyBid && activeSeats.length === 1 && activeSeats[0] === gs.highestBidderSeat) {
+    finalizeAuctionWinner(room, gs.highestBid);
     return;
   }
 
-  let candidateSeat = getRightSeat(gameState.turnSeat);
+  let candidateSeat = getRightSeat(gs.turnSeat);
   for (let i = 0; i < 4; i++) {
-    if (playersBySeat.has(candidateSeat) && !gameState.passedSeats.has(candidateSeat)) {
-      gameState.turnSeat = candidateSeat;
-      io.emit('bid-turn-changed', {
-        turnSeat: gameState.turnSeat,
-        highestBid: gameState.highestBid,
-        highestBidderSeat: gameState.highestBidderSeat,
-        hasAnyBid: gameState.hasAnyBid
+    if (room.playersBySeat.has(candidateSeat) && !gs.passedSeats.has(candidateSeat)) {
+      gs.turnSeat = candidateSeat;
+      io.to(room.id).emit('bid-turn-changed', {
+        turnSeat: gs.turnSeat,
+        highestBid: gs.highestBid,
+        highestBidderSeat: gs.highestBidderSeat,
+        hasAnyBid: gs.hasAnyBid
       });
       return;
     }
     candidateSeat = getRightSeat(candidateSeat);
   }
 
-  const fallbackSeat = gameState.hasAnyBid
-    ? gameState.highestBidderSeat
-    : getRightSeat(gameState.dealerSeat);
-  const fallbackBid = gameState.hasAnyBid ? gameState.highestBid : 7;
-  finalizeAuctionWinner(fallbackSeat, fallbackBid);
+  const fallbackSeat = gs.hasAnyBid ? gs.highestBidderSeat : getRightSeat(gs.dealerSeat);
+  const fallbackBid = gs.hasAnyBid ? gs.highestBid : 7;
+  gs.highestBidderSeat = fallbackSeat;
+  finalizeAuctionWinner(room, fallbackBid);
 }
 
-function calculateAndApplyScores() {
-  const tricks = gameState.tricksWonBySeat;
+function calculateAndApplyScores(room) {
+  const gs = room.gameState;
+  const tricks = gs.tricksWonBySeat;
   let roundSummary = '';
 
-  if (gameState.mode === GAME_MODES.PAIRED_CLOSED) {
+  if (gs.mode === GAME_MODES.PAIRED_CLOSED) {
     const teamAtricks = (tricks[1] || 0) + (tricks[3] || 0);
     const teamBtricks = (tricks[2] || 0) + (tricks[4] || 0);
-    const target = gameState.contractTarget || 7;
-    const teamLabel = gameState.contractTeam === 'teamA' ? 'Takım A (1-3)' : 'Takım B (2-4)';
-    const activeTricks = gameState.contractTeam === 'teamA' ? teamAtricks : teamBtricks;
+    const target = gs.contractTarget || 7;
+    const teamLabel = gs.contractTeam === 'teamA' ? 'Takım A (1-3)' : 'Takım B (2-4)';
+    const activeTricks = gs.contractTeam === 'teamA' ? teamAtricks : teamBtricks;
 
-    if (gameState.contractTeam === 'teamA') {
+    if (gs.contractTeam === 'teamA') {
       if (teamAtricks >= target) {
-        gameState.scores.teamA += target * 10 + (teamAtricks - target);
+        gs.scores.teamA += target * 10 + (teamAtricks - target);
       } else {
-        gameState.scores.teamA -= target * 10;
+        gs.scores.teamA -= target * 10;
       }
-      gameState.scores.teamB += teamBtricks * 10;
+      gs.scores.teamB += teamBtricks * 10;
     } else {
       if (teamBtricks >= target) {
-        gameState.scores.teamB += target * 10 + (teamBtricks - target);
+        gs.scores.teamB += target * 10 + (teamBtricks - target);
       } else {
-        gameState.scores.teamB -= target * 10;
+        gs.scores.teamB -= target * 10;
       }
-      gameState.scores.teamA += teamAtricks * 10;
+      gs.scores.teamA += teamAtricks * 10;
     }
 
     roundSummary =
       activeTricks >= target
         ? `${teamLabel} sözünü tuttu (${activeTricks}/${target})!`
         : `${teamLabel} battı! (${activeTricks}/${target})`;
-  } else if (gameState.mode === GAME_MODES.AUCTION) {
-    const winnerSeat = gameState.highestBidderSeat;
+  } else if (gs.mode === GAME_MODES.AUCTION) {
+    const winnerSeat = gs.highestBidderSeat;
     const wonByBidder = tricks[winnerSeat] || 0;
-    const target = gameState.contractTarget || 7;
-    const winnerName = playersBySeat.get(winnerSeat)?.name || `Koltuk ${winnerSeat}`;
+    const target = gs.contractTarget || 7;
+    const winnerName = room.playersBySeat.get(winnerSeat)?.name || `Koltuk ${winnerSeat}`;
 
     [1, 2, 3, 4].forEach((seat) => {
-      if (!playersBySeat.has(seat)) return;
+      if (!room.playersBySeat.has(seat)) return;
       if (seat === winnerSeat) {
         if (wonByBidder >= target) {
-          gameState.scores.soloBySeat[seat] += target * 10 + (wonByBidder - target);
+          gs.scores.soloBySeat[seat] += target * 10 + (wonByBidder - target);
         } else {
-          gameState.scores.soloBySeat[seat] -= target * 10;
+          gs.scores.soloBySeat[seat] -= target * 10;
         }
       } else {
-        gameState.scores.soloBySeat[seat] += (tricks[seat] || 0) * 10;
+        gs.scores.soloBySeat[seat] += (tricks[seat] || 0) * 10;
       }
     });
 
@@ -301,96 +395,279 @@ function calculateAndApplyScores() {
         : `${winnerName} battı! (${wonByBidder}/${target})`;
   } else {
     [1, 2, 3, 4].forEach((seat) => {
-      if (!playersBySeat.has(seat)) return;
-      gameState.scores.soloBySeat[seat] += (tricks[seat] || 0) * 10;
+      if (!room.playersBySeat.has(seat)) return;
+      gs.scores.soloBySeat[seat] += (tricks[seat] || 0) * 10;
     });
     roundSummary = 'Tur tamamlandı, puanlar eklendi!';
   }
 
-  return { scores: gameState.scores, roundSummary };
+  return { scores: gs.scores, roundSummary };
 }
 
-function startNewRound() {
-  clearNextRoundTimer();
-  const orderedPlayers = getOrderedSeatsWithPlayers();
+function startNewRound(room) {
+  clearNextRoundTimer(room);
+  const orderedPlayers = getOrderedSeatsWithPlayers(room);
   if (orderedPlayers.length !== MAX_PLAYERS) return;
 
-  if (gameState.roundNumber > 0) {
-    gameState.dealerSeat = getRightSeat(gameState.dealerSeat);
+  const gs = room.gameState;
+  if (gs.roundNumber > 0) {
+    gs.dealerSeat = getRightSeat(gs.dealerSeat);
   }
-  gameState.roundNumber += 1;
-  gameState.deck = createDeck();
-  gameState.trick = [];
-  gameState.leadSuit = null;
-  gameState.tricksWonBySeat = { 1: 0, 2: 0, 3: 0, 4: 0 };
+  gs.roundNumber += 1;
+  gs.deck = createDeck();
+  gs.trick = [];
+  gs.leadSuit = null;
+  gs.tricksWonBySeat = { 1: 0, 2: 0, 3: 0, 4: 0 };
 
-  gameState.highestBid = 0;
-  gameState.highestBidderSeat = null;
-  gameState.hasAnyBid = false;
-  gameState.passedSeats = new Set();
-  gameState.contractTeam = null;
-  gameState.contractTarget = 0;
+  gs.highestBid = 0;
+  gs.highestBidderSeat = null;
+  gs.hasAnyBid = false;
+  gs.passedSeats = new Set();
+  gs.contractTeam = null;
+  gs.contractTarget = 0;
 
   orderedPlayers.forEach((p, idx) => {
-    p.hand = gameState.deck.slice(idx * 13, (idx + 1) * 13);
+    p.hand = gs.deck.slice(idx * 13, (idx + 1) * 13);
   });
 
-  if (gameState.mode === GAME_MODES.SPADES) {
-    gameState.trumpSuit = 'spades';
-    gameState.phase = 'playing';
-    gameState.turnSeat = getRightSeat(gameState.dealerSeat);
+  if (gs.mode === GAME_MODES.SPADES) {
+    gs.trumpSuit = 'spades';
+    gs.phase = 'playing';
+    gs.turnSeat = getRightSeat(gs.dealerSeat);
   } else {
-    gameState.trumpSuit = null;
-    gameState.phase = 'bidding';
-    gameState.turnSeat = getRightSeat(gameState.dealerSeat);
+    gs.trumpSuit = null;
+    gs.phase = 'bidding';
+    gs.turnSeat = getRightSeat(gs.dealerSeat);
   }
 
+  const seatsSnapshot = getPublicSeatsState(room);
   [1, 2, 3, 4].forEach((seat) => {
-    const p = playersBySeat.get(seat);
+    const p = room.playersBySeat.get(seat);
     if (!p) return;
     io.to(p.id).emit('round-started', {
-      roundNumber: gameState.roundNumber,
-      mode: gameState.mode,
-      phase: gameState.phase,
-      dealerSeat: gameState.dealerSeat,
-      trumpSuit: gameState.trumpSuit,
-      turnSeat: gameState.turnSeat,
-      highestBid: gameState.highestBid,
-      highestBidderSeat: gameState.highestBidderSeat,
-      hasAnyBid: gameState.hasAnyBid,
-      contractTeam: gameState.contractTeam,
-      contractTarget: gameState.contractTarget,
-      scores: gameState.scores,
+      roundNumber: gs.roundNumber,
+      mode: gs.mode,
+      phase: gs.phase,
+      dealerSeat: gs.dealerSeat,
+      trumpSuit: gs.trumpSuit,
+      turnSeat: gs.turnSeat,
+      highestBid: gs.highestBid,
+      highestBidderSeat: gs.highestBidderSeat,
+      hasAnyBid: gs.hasAnyBid,
+      contractTeam: gs.contractTeam,
+      contractTarget: gs.contractTarget,
+      scores: gs.scores,
       hand: p.hand,
-      seats: getPublicSeatsState()
+      seats: seatsSnapshot
     });
   });
+
+  // İzleyicilere kartları kapalı (boş el) olarak tur başlangıcı bilgisini gönder
+  room.spectators.forEach((_, specId) => {
+    io.to(specId).emit('round-started', {
+      roundNumber: gs.roundNumber,
+      mode: gs.mode,
+      phase: gs.phase,
+      dealerSeat: gs.dealerSeat,
+      trumpSuit: gs.trumpSuit,
+      turnSeat: gs.turnSeat,
+      highestBid: gs.highestBid,
+      highestBidderSeat: gs.highestBidderSeat,
+      hasAnyBid: gs.hasAnyBid,
+      contractTeam: gs.contractTeam,
+      contractTarget: gs.contractTarget,
+      scores: gs.scores,
+      hand: [],
+      seats: seatsSnapshot
+    });
+  });
+
+  broadcastRoomList();
+}
+
+function getCurrentRoomForSocket(socketId) {
+  const roomId = socketToRoom.get(socketId);
+  if (!roomId) return null;
+  return rooms.get(roomId) || null;
+}
+
+function removeSocketFromCurrentRoom(socket, reasonMessage = null) {
+  const room = getCurrentRoomForSocket(socket.id);
+  if (!room) return;
+
+  socket.leave(room.id);
+  socketToRoom.delete(socket.id);
+
+  const wasSpectator = room.spectators.has(socket.id);
+  if (wasSpectator) {
+    room.spectators.delete(socket.id);
+  }
+
+  const seat = room.socketToSeat.get(socket.id);
+  if (seat) {
+    room.playersBySeat.delete(seat);
+    room.socketToSeat.delete(socket.id);
+    clearNextRoundTimer(room);
+
+    if (room.hostId === socket.id) {
+      room.hostId = null;
+      ensureHostIsValid(room);
+    }
+
+    if (getOrderedSeatsWithPlayers(room).length < MAX_PLAYERS && room.gameState.phase !== 'lobby') {
+      room.gameState.phase = 'lobby';
+      room.gameState.trick = [];
+      room.gameState.leadSuit = null;
+      io.to(room.id).emit(
+        'game-reset',
+        reasonMessage || 'Bir oyuncu ayrıldı, koltuk seçimine dönüldü.'
+      );
+    }
+
+    io.to(room.id).emit('host-updated', {
+      hostId: room.hostId,
+      seats: getPublicSeatsState(room)
+    });
+    io.to(room.id).emit('player-left', {
+      leftId: socket.id,
+      seats: getPublicSeatsState(room)
+    });
+  } else if (wasSpectator) {
+    io.to(room.id).emit('spectators-updated', getSpectatorsList(room));
+  }
+
+  // Odada kimse kalmadıysa odayı temizle
+  if (room.playersBySeat.size === 0 && room.spectators.size === 0) {
+    clearNextRoundTimer(room);
+    rooms.delete(room.id);
+  }
+
+  broadcastRoomList();
 }
 
 io.on('connection', (socket) => {
-  socket.emit('lobby-state', {
-    seats: getPublicSeatsState(),
-    mode: gameState.mode,
-    phase: gameState.phase,
-    trumpSuit: gameState.trumpSuit,
-    scores: gameState.scores
+  socket.emit('rooms-updated', getRoomListPayload());
+
+  socket.on('get-rooms', () => {
+    socket.emit('rooms-updated', getRoomListPayload());
+  });
+
+  socket.on('create-room', ({ name, password, mode }) => {
+    removeSocketFromCurrentRoom(socket);
+
+    const room = createRoom({
+      name,
+      password,
+      mode,
+      creatorSocketId: socket.id
+    });
+
+    socket.join(room.id);
+    socketToRoom.set(socket.id, room.id);
+
+    socket.emit('room-joined', getRoomPayloadForClient(room, socket.id));
+    broadcastRoomList();
+  });
+
+  socket.on('join-room', ({ roomId, password }) => {
+    const room = rooms.get(roomId);
+    if (!room) {
+      socket.emit('room-error', 'Seçilen masa bulunamadı veya kapatıldı.');
+      socket.emit('rooms-updated', getRoomListPayload());
+      return;
+    }
+
+    if (room.hasPassword) {
+      const provided = typeof password === 'string' ? password.trim() : '';
+      if (provided !== room.password) {
+        socket.emit('room-error', 'Masa şifresi hatalı.');
+        return;
+      }
+    }
+
+    removeSocketFromCurrentRoom(socket);
+
+    socket.join(room.id);
+    socketToRoom.set(socket.id, room.id);
+
+    socket.emit('room-joined', getRoomPayloadForClient(room, socket.id));
+    broadcastRoomList();
+  });
+
+  socket.on('leave-room', () => {
+    removeSocketFromCurrentRoom(socket);
+    socket.emit('left-room');
+    socket.emit('rooms-updated', getRoomListPayload());
+  });
+
+  socket.on('join-spectator', ({ name }) => {
+    const room = getCurrentRoomForSocket(socket.id);
+    if (!room) {
+      socket.emit('game-error', 'Önce bir masaya katılmalısın.');
+      return;
+    }
+
+    if (room.socketToSeat.has(socket.id)) {
+      socket.emit('game-error', 'Zaten bir koltukta oturuyorsun.');
+      return;
+    }
+
+    const specName =
+      typeof name === 'string' && name.trim()
+        ? name.trim().slice(0, 16)
+        : `İzleyici ${room.spectators.size + 1}`;
+
+    room.spectators.set(socket.id, {
+      id: socket.id,
+      name: specName
+    });
+
+    socket.emit('spectator-confirmed', {
+      selfId: socket.id,
+      roomId: room.id,
+      roomName: room.name,
+      hostId: room.hostId,
+      isHost: room.hostId === socket.id,
+      isSpectator: true,
+      mode: room.gameState.mode,
+      phase: room.gameState.phase,
+      trumpSuit: room.gameState.trumpSuit,
+      scores: room.gameState.scores,
+      seats: getPublicSeatsState(room),
+      spectators: getSpectatorsList(room)
+    });
+
+    io.to(room.id).emit('spectators-updated', getSpectatorsList(room));
+    broadcastRoomList();
   });
 
   socket.on('select-seat', ({ name, seat }) => {
+    const room = getCurrentRoomForSocket(socket.id);
+    if (!room) {
+      socket.emit('game-error', 'Önce bir masaya katılmalısın.');
+      return;
+    }
+
     const targetSeat = Number(seat);
     if (![1, 2, 3, 4].includes(targetSeat)) {
       socket.emit('game-error', 'Geçersiz koltuk seçimi.');
       return;
     }
 
-    if (socketToSeat.has(socket.id)) {
+    if (room.socketToSeat.has(socket.id)) {
       socket.emit('game-error', 'Zaten masada bir koltuğa oturdun.');
       return;
     }
 
-    if (playersBySeat.has(targetSeat)) {
+    if (room.playersBySeat.has(targetSeat)) {
       socket.emit('game-error', `Koltuk ${targetSeat} şu an dolu.`);
       return;
+    }
+
+    // İzleyiciden koltuğa geçiş varsa izleyici listesinden çıkar
+    if (room.spectators.has(socket.id)) {
+      room.spectators.delete(socket.id);
+      io.to(room.id).emit('spectators-updated', getSpectatorsList(room));
     }
 
     const playerName =
@@ -398,68 +675,105 @@ io.on('connection', (socket) => {
         ? name.trim().slice(0, 16)
         : `Oyuncu ${targetSeat}`;
 
-    playersBySeat.set(targetSeat, {
+    room.playersBySeat.set(targetSeat, {
       id: socket.id,
       name: playerName,
       seat: targetSeat,
       hand: []
     });
-    socketToSeat.set(socket.id, targetSeat);
+    room.socketToSeat.set(socket.id, targetSeat);
 
-    const seatsState = getPublicSeatsState();
+    if (!room.hostId) {
+      room.hostId = socket.id;
+    }
+
+    const seatsState = getPublicSeatsState(room);
     socket.emit('seat-confirmed', {
       selfId: socket.id,
       selfSeat: targetSeat,
-      mode: gameState.mode,
-      phase: gameState.phase,
-      trumpSuit: gameState.trumpSuit,
-      scores: gameState.scores,
+      isSpectator: false,
+      hostId: room.hostId,
+      isHost: room.hostId === socket.id,
+      mode: room.gameState.mode,
+      phase: room.gameState.phase,
+      trumpSuit: room.gameState.trumpSuit,
+      scores: room.gameState.scores,
       seats: seatsState
     });
 
-    io.emit('seats-updated', seatsState);
+    io.to(room.id).emit('host-updated', {
+      hostId: room.hostId,
+      seats: seatsState
+    });
+    io.to(room.id).emit('seats-updated', seatsState);
+    broadcastRoomList();
   });
 
   socket.on('select-mode', (selectedMode) => {
-    if (!Object.values(GAME_MODES).includes(selectedMode)) return;
-    gameState.mode = selectedMode;
-    if (gameState.mode === GAME_MODES.SPADES) {
-      gameState.trumpSuit = 'spades';
+    const room = getCurrentRoomForSocket(socket.id);
+    if (!room) return;
+    if (room.hostId !== socket.id) {
+      socket.emit('game-error', 'Modu yalnızca masa kurucusu değiştirebilir.');
+      return;
     }
-    io.emit('mode-updated', {
-      mode: gameState.mode,
-      trumpSuit: gameState.trumpSuit,
-      seats: getPublicSeatsState()
+    if (!Object.values(GAME_MODES).includes(selectedMode)) return;
+
+    room.gameState.mode = selectedMode;
+    if (room.gameState.mode === GAME_MODES.SPADES) {
+      room.gameState.trumpSuit = 'spades';
+    }
+    io.to(room.id).emit('mode-updated', {
+      mode: room.gameState.mode,
+      trumpSuit: room.gameState.trumpSuit,
+      seats: getPublicSeatsState(room)
     });
+    broadcastRoomList();
   });
 
   socket.on('start-game', () => {
-    const orderedPlayers = getOrderedSeatsWithPlayers();
+    const room = getCurrentRoomForSocket(socket.id);
+    if (!room) {
+      socket.emit('game-error', 'Masa bulunamadı.');
+      return;
+    }
+    if (room.hostId !== socket.id) {
+      socket.emit('game-error', 'Oyunu yalnızca masa kurucusu başlatabilir.');
+      return;
+    }
+
+    const orderedPlayers = getOrderedSeatsWithPlayers(room);
     if (orderedPlayers.length < MAX_PLAYERS) {
       socket.emit('game-error', `4 koltuk da dolmalı (${orderedPlayers.length}/4).`);
       return;
     }
-    startNewRound();
+    startNewRound(room);
   });
 
   socket.on('send-gift', ({ toSeat, giftId }) => {
-    const fromSeat = socketToSeat.get(socket.id);
-    if (!fromSeat) return;
+    const room = getCurrentRoomForSocket(socket.id);
+    if (!room) return;
+
+    const fromSeat = room.socketToSeat.get(socket.id);
+    const spectator = room.spectators.get(socket.id);
+    if (!fromSeat && !spectator) return;
 
     const targetSeat = Number(toSeat);
     const gift = GIFTS[giftId];
     if (![1, 2, 3, 4].includes(targetSeat) || !gift) return;
 
-    const targetPlayer = playersBySeat.get(targetSeat);
+    const targetPlayer = room.playersBySeat.get(targetSeat);
     if (!targetPlayer) {
       socket.emit('game-error', `Koltuk ${targetSeat} şu an boş.`);
       return;
     }
 
-    const senderPlayer = playersBySeat.get(fromSeat);
-    io.emit('gift-received', {
-      fromSeat,
-      fromName: senderPlayer?.name || `Koltuk ${fromSeat}`,
+    const senderName = fromSeat
+      ? room.playersBySeat.get(fromSeat)?.name || `Koltuk ${fromSeat}`
+      : spectator?.name || 'İzleyici';
+
+    io.to(room.id).emit('gift-received', {
+      fromSeat: fromSeat || null,
+      fromName: senderName,
       toSeat: targetSeat,
       toName: targetPlayer.name,
       gift
@@ -467,13 +781,21 @@ io.on('connection', (socket) => {
   });
 
   socket.on('place-bid', (rawBid) => {
-    if (gameState.phase !== 'bidding') {
+    const room = getCurrentRoomForSocket(socket.id);
+    if (!room) return;
+    if (room.spectators.has(socket.id)) {
+      socket.emit('game-error', 'İzleyiciler ihale veremez.');
+      return;
+    }
+
+    const gs = room.gameState;
+    if (gs.phase !== 'bidding') {
       socket.emit('game-error', 'Şu an ihale aşamasında değiliz.');
       return;
     }
 
-    const seat = socketToSeat.get(socket.id);
-    if (!seat || seat !== gameState.turnSeat) {
+    const seat = room.socketToSeat.get(socket.id);
+    if (!seat || seat !== gs.turnSeat) {
       socket.emit('game-error', 'İhale sırası sende değil.');
       return;
     }
@@ -484,55 +806,71 @@ io.on('connection', (socket) => {
       return;
     }
 
-    const minRequired = gameState.hasAnyBid ? gameState.highestBid + 1 : 8;
+    const minRequired = gs.hasAnyBid ? gs.highestBid + 1 : 8;
     if (bid < minRequired) {
       socket.emit('game-error', `İhaleyi yükseltmek için en az ${minRequired} demelisin.`);
       return;
     }
 
-    gameState.highestBid = bid;
-    gameState.highestBidderSeat = seat;
-    gameState.hasAnyBid = true;
+    gs.highestBid = bid;
+    gs.highestBidderSeat = seat;
+    gs.hasAnyBid = true;
 
-    io.emit('bid-placed', {
+    io.to(room.id).emit('bid-placed', {
       bidderSeat: seat,
-      bidderName: playersBySeat.get(seat)?.name || `Koltuk ${seat}`,
+      bidderName: room.playersBySeat.get(seat)?.name || `Koltuk ${seat}`,
       bid
     });
 
-    advanceBidTurn();
+    advanceBidTurn(room);
   });
 
   socket.on('pass-bid', () => {
-    if (gameState.phase !== 'bidding') {
+    const room = getCurrentRoomForSocket(socket.id);
+    if (!room) return;
+    if (room.spectators.has(socket.id)) {
+      socket.emit('game-error', 'İzleyiciler pas geçemez.');
+      return;
+    }
+
+    const gs = room.gameState;
+    if (gs.phase !== 'bidding') {
       socket.emit('game-error', 'Şu an ihale aşamasında değiliz.');
       return;
     }
 
-    const seat = socketToSeat.get(socket.id);
-    if (!seat || seat !== gameState.turnSeat) {
+    const seat = room.socketToSeat.get(socket.id);
+    if (!seat || seat !== gs.turnSeat) {
       socket.emit('game-error', 'İhale sırası sende değil.');
       return;
     }
 
-    gameState.passedSeats.add(seat);
+    gs.passedSeats.add(seat);
 
-    io.emit('bid-passed', {
+    io.to(room.id).emit('bid-passed', {
       seat,
-      name: playersBySeat.get(seat)?.name || `Koltuk ${seat}`
+      name: room.playersBySeat.get(seat)?.name || `Koltuk ${seat}`
     });
 
-    advanceBidTurn();
+    advanceBidTurn(room);
   });
 
   socket.on('choose-trump', (suit) => {
-    if (gameState.phase !== 'choosing-trump') {
+    const room = getCurrentRoomForSocket(socket.id);
+    if (!room) return;
+    if (room.spectators.has(socket.id)) {
+      socket.emit('game-error', 'İzleyiciler koz seçemez.');
+      return;
+    }
+
+    const gs = room.gameState;
+    if (gs.phase !== 'choosing-trump') {
       socket.emit('game-error', 'Şu an koz seçme aşamasında değiliz.');
       return;
     }
 
-    const seat = socketToSeat.get(socket.id);
-    if (!seat || seat !== gameState.turnSeat) {
+    const seat = room.socketToSeat.get(socket.id);
+    if (!seat || seat !== gs.turnSeat) {
       socket.emit('game-error', 'Koz seçme sırası sende değil.');
       return;
     }
@@ -542,32 +880,40 @@ io.on('connection', (socket) => {
       return;
     }
 
-    gameState.trumpSuit = suit;
-    gameState.phase = 'playing';
-    gameState.turnSeat = gameState.highestBidderSeat;
+    gs.trumpSuit = suit;
+    gs.phase = 'playing';
+    gs.turnSeat = gs.highestBidderSeat;
 
-    io.emit('trump-chosen', {
-      trumpSuit: gameState.trumpSuit,
-      contractTeam: gameState.contractTeam,
-      contractTarget: gameState.contractTarget,
-      highestBidderSeat: gameState.highestBidderSeat,
-      turnSeat: gameState.turnSeat
+    io.to(room.id).emit('trump-chosen', {
+      trumpSuit: gs.trumpSuit,
+      contractTeam: gs.contractTeam,
+      contractTarget: gs.contractTarget,
+      highestBidderSeat: gs.highestBidderSeat,
+      turnSeat: gs.turnSeat
     });
   });
 
   socket.on('play-card', (cardId) => {
-    if (gameState.phase !== 'playing') {
+    const room = getCurrentRoomForSocket(socket.id);
+    if (!room) return;
+    if (room.spectators.has(socket.id)) {
+      socket.emit('game-error', 'İzleyiciler kart atamaz.');
+      return;
+    }
+
+    const gs = room.gameState;
+    if (gs.phase !== 'playing') {
       socket.emit('game-error', 'Şu an kart atma aşamasında değiliz.');
       return;
     }
 
-    const seat = socketToSeat.get(socket.id);
-    if (!seat || seat !== gameState.turnSeat) {
+    const seat = room.socketToSeat.get(socket.id);
+    if (!seat || seat !== gs.turnSeat) {
       socket.emit('game-error', 'Sıra sende değil.');
       return;
     }
 
-    const player = playersBySeat.get(seat);
+    const player = room.playersBySeat.get(seat);
     if (!player) return;
 
     const card = player.hand.find((c) => c.id === cardId);
@@ -576,25 +922,19 @@ io.on('connection', (socket) => {
       return;
     }
 
-    const check = isValidMove(
-      player.hand,
-      card,
-      gameState.trick,
-      gameState.leadSuit,
-      gameState.trumpSuit
-    );
+    const check = isValidMove(player.hand, card, gs.trick, gs.leadSuit, gs.trumpSuit);
     if (!check.valid) {
       socket.emit('game-error', check.reason);
       return;
     }
 
     const victim = doesTrumpSlamOpponent(
-      gameState.trick,
-      gameState.leadSuit,
-      gameState.trumpSuit,
+      gs.trick,
+      gs.leadSuit,
+      gs.trumpSuit,
       card,
       seat,
-      gameState.mode
+      gs.mode
     );
 
     let slamPayload = null;
@@ -610,18 +950,18 @@ io.on('connection', (socket) => {
     }
 
     player.hand = player.hand.filter((c) => c.id !== cardId);
-    if (gameState.trick.length === 0) {
-      gameState.leadSuit = card.suit;
+    if (gs.trick.length === 0) {
+      gs.leadSuit = card.suit;
     }
 
-    gameState.trick.push({
+    gs.trick.push({
       playerId: socket.id,
       playerName: player.name,
       seat,
       card
     });
 
-    io.emit('card-played', {
+    io.to(room.id).emit('card-played', {
       playerId: socket.id,
       playerName: player.name,
       seat,
@@ -629,59 +969,62 @@ io.on('connection', (socket) => {
     });
 
     if (slamPayload) {
-      io.emit('trump-slammed', slamPayload);
+      io.to(room.id).emit('trump-slammed', slamPayload);
     }
 
     socket.emit('hand-updated', player.hand);
 
-    const orderedPlayers = getOrderedSeatsWithPlayers();
-    if (gameState.trick.length === orderedPlayers.length) {
-      const winner = determineTrickWinner(gameState.trick, gameState.leadSuit, gameState.trumpSuit);
-      gameState.tricksWonBySeat[winner.seat] = (gameState.tricksWonBySeat[winner.seat] || 0) + 1;
+    const orderedPlayers = getOrderedSeatsWithPlayers(room);
+    if (gs.trick.length === orderedPlayers.length) {
+      const winner = determineTrickWinner(gs.trick, gs.leadSuit, gs.trumpSuit);
+      gs.tricksWonBySeat[winner.seat] = (gs.tricksWonBySeat[winner.seat] || 0) + 1;
 
-      const finishedTrick = [...gameState.trick];
-      gameState.trick = [];
-      gameState.leadSuit = null;
-      gameState.turnSeat = winner.seat;
+      const finishedTrick = [...gs.trick];
+      gs.trick = [];
+      gs.leadSuit = null;
+      gs.turnSeat = winner.seat;
 
       const cardsLeft = player.hand.length;
-      io.emit('trick-completed', {
+      io.to(room.id).emit('trick-completed', {
         winnerSeat: winner.seat,
         winnerName: winner.playerName,
         trick: finishedTrick,
-        tricksWonBySeat: gameState.tricksWonBySeat,
-        nextTurnSeat: gameState.turnSeat,
+        tricksWonBySeat: gs.tricksWonBySeat,
+        nextTurnSeat: gs.turnSeat,
         cardsLeft
       });
 
       if (cardsLeft === 0) {
-        gameState.phase = 'round-over';
-        const { scores, roundSummary } = calculateAndApplyScores();
-        io.emit('round-ended', {
-          tricksWonBySeat: gameState.tricksWonBySeat,
+        gs.phase = 'round-over';
+        const { scores, roundSummary } = calculateAndApplyScores(room);
+        io.to(room.id).emit('round-ended', {
+          tricksWonBySeat: gs.tricksWonBySeat,
           scores,
           roundSummary,
           nextRoundInMs: 3600
         });
 
-        clearNextRoundTimer();
-        nextRoundTimeout = setTimeout(() => {
-          if (getOrderedSeatsWithPlayers().length === MAX_PLAYERS) {
-            startNewRound();
+        clearNextRoundTimer(room);
+        room.nextRoundTimeout = setTimeout(() => {
+          if (getOrderedSeatsWithPlayers(room).length === MAX_PLAYERS) {
+            startNewRound(room);
           }
         }, 3600);
       }
     } else {
-      gameState.turnSeat = getRightSeat(gameState.turnSeat);
-      io.emit('turn-changed', {
-        turnSeat: gameState.turnSeat,
-        leadSuit: gameState.leadSuit
+      gs.turnSeat = getRightSeat(gs.turnSeat);
+      io.to(room.id).emit('turn-changed', {
+        turnSeat: gs.turnSeat,
+        leadSuit: gs.leadSuit
       });
     }
   });
 
   socket.on('webrtc-signal', ({ targetId, signal }) => {
-    if (!targetId || !signal || !io.sockets.sockets.get(targetId)) return;
+    const room = getCurrentRoomForSocket(socket.id);
+    if (!room || !targetId || !signal || !io.sockets.sockets.get(targetId)) return;
+    if (!socketToRoom.has(targetId) || socketToRoom.get(targetId) !== room.id) return;
+
     io.to(targetId).emit('webrtc-signal', {
       senderId: socket.id,
       signal
@@ -689,20 +1032,7 @@ io.on('connection', (socket) => {
   });
 
   socket.on('disconnect', () => {
-    const seat = socketToSeat.get(socket.id);
-    if (seat) {
-      playersBySeat.delete(seat);
-      socketToSeat.delete(socket.id);
-      clearNextRoundTimer();
-
-      if (getOrderedSeatsWithPlayers().length < MAX_PLAYERS && gameState.phase !== 'lobby') {
-        gameState.phase = 'lobby';
-        gameState.trick = [];
-        gameState.leadSuit = null;
-        io.emit('game-reset', 'Bir oyuncu ayrıldı, koltuk seçimine dönüldü.');
-      }
-      io.emit('player-left', { leftId: socket.id, seats: getPublicSeatsState() });
-    }
+    removeSocketFromCurrentRoom(socket);
   });
 });
 

@@ -1,9 +1,28 @@
 const socket = io();
 
+const roomModal = document.getElementById('room-modal');
+const roomNameInput = document.getElementById('room-name-input');
+const roomPassInput = document.getElementById('room-pass-input');
+const roomModeSelect = document.getElementById('room-mode-select');
+const createRoomBtn = document.getElementById('create-room-btn');
+const roomsListEl = document.getElementById('rooms-list');
+const roomStatusMsg = document.getElementById('room-status-msg');
+
+const passwordModal = document.getElementById('password-modal');
+const passwordModalTitle = document.getElementById('password-modal-title');
+const joinPassInput = document.getElementById('join-pass-input');
+const cancelPassBtn = document.getElementById('cancel-pass-btn');
+const confirmPassBtn = document.getElementById('confirm-pass-btn');
+const passwordStatusMsg = document.getElementById('password-status-msg');
+
 const seatModal = document.getElementById('seat-modal');
+const seatModalRoomTitle = document.getElementById('seat-modal-room-title');
 const nameInput = document.getElementById('name-input');
 const seatPickBtns = document.querySelectorAll('.seat-pick-btn');
+const joinSpectatorBtn = document.getElementById('join-spectator-btn');
+const backToRoomsBtn = document.getElementById('back-to-rooms-btn');
 const statusMsg = document.getElementById('status-msg');
+
 const scoreModal = document.getElementById('score-modal');
 const scoreModalBody = document.getElementById('score-modal-body');
 const openScoreBtn = document.getElementById('open-score-btn');
@@ -21,9 +40,12 @@ const slotEls = {
   4: document.getElementById('seat-slot-4')
 };
 
+const roomBadgeEl = document.getElementById('room-badge');
 const playerCountEl = document.getElementById('player-count');
+const spectatorCountEl = document.getElementById('spectator-count');
 const modeSelect = document.getElementById('mode-select');
 const startGameBtn = document.getElementById('start-game-btn');
+const leaveRoomBtn = document.getElementById('leave-room-btn');
 const trumpBadge = document.getElementById('trump-badge');
 const centerTrumpBanner = document.getElementById('center-trump-banner');
 const toastBar = document.getElementById('toast-bar');
@@ -153,10 +175,17 @@ function getAnimatedGiftSvg(giftId) {
 let localStream = null;
 let selfId = null;
 let selfSeat = null;
+let isSpectator = false;
+let hostId = null;
+let currentRoomId = null;
+let currentRoomName = '';
+let pendingPasswordRoom = null;
 let camEnabled = true;
 let micEnabled = true;
 
+let roomsList = [];
 let seatsState = [];
+let spectatorsState = [];
 let remoteStreamsById = new Map();
 let myHand = [];
 let currentTurnSeat = null;
@@ -179,6 +208,19 @@ const peerConnections = new Map();
 const pendingCandidatesById = new Map();
 const iceStateById = new Map();
 const makingOfferById = new Map();
+
+function resetPeerConnections() {
+  for (const pc of peerConnections.values()) {
+    try {
+      pc.close();
+    } catch (_) {}
+  }
+  peerConnections.clear();
+  pendingCandidatesById.clear();
+  iceStateById.clear();
+  makingOfferById.clear();
+  remoteStreamsById.clear();
+}
 
 function clearTrickCollectTimer() {
   if (collectTrickTimer) {
@@ -203,6 +245,72 @@ function showToast(message) {
   showToast._timer = setTimeout(() => {
     toastBar.classList.add('hidden');
   }, 3400);
+}
+
+function updateHostAndSpectatorControls() {
+  const amIHost = Boolean(selfId && hostId && selfId === hostId);
+  const occupiedCount = seatsState.filter((s) => s.occupied).length;
+
+  startGameBtn.classList.toggle('hidden', !amIHost);
+  startGameBtn.disabled = !amIHost || isSpectator || occupiedCount < 4;
+  modeSelect.disabled = !amIHost || isSpectator;
+
+  if (spectatorCountEl) {
+    spectatorCountEl.textContent = `👀 ${spectatorsState.length}`;
+  }
+  if (roomBadgeEl) {
+    roomBadgeEl.textContent = currentRoomName
+      ? `${currentRoomName}${isSpectator ? ' • İzleyici' : amIHost ? ' • Kurucu' : ''}`
+      : 'Masa';
+  }
+}
+
+function renderRoomsList() {
+  if (!roomsListEl) return;
+  roomsListEl.innerHTML = '';
+
+  if (!roomsList || roomsList.length === 0) {
+    roomsListEl.innerHTML =
+      '<div style="font-size: 12px; color: #9db8aa; text-align: center; padding: 12px;">Henüz açık masa yok. Yukarıdan yeni masa oluştur.</div>';
+    return;
+  }
+
+  roomsList.forEach((room) => {
+    const row = document.createElement('div');
+    row.style.cssText =
+      'display:flex;align-items:center;justify-content:space-between;gap:10px;background:rgba(8,17,13,0.75);border:1px solid rgba(255,255,255,0.12);border-radius:10px;padding:10px 12px;';
+
+    const info = document.createElement('div');
+    info.style.cssText = 'min-width:0;flex:1;';
+    const lockIcon = room.hasPassword ? '🔒 ' : '🔓 ';
+    const modeText = MODE_LABELS[room.mode] || room.mode;
+    info.innerHTML = `
+      <div style="font-size:13px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${lockIcon}${room.name}</div>
+      <div style="font-size:11px;color:#b7d1c3;">${modeText} • Oyuncu: ${room.playerCount}/${room.maxPlayers} • İzleyici: ${room.spectatorCount}</div>
+    `;
+
+    const joinBtn = document.createElement('button');
+    joinBtn.type = 'button';
+    joinBtn.className = 'btn-glow';
+    joinBtn.textContent = 'Katıl';
+    joinBtn.addEventListener('click', () => {
+      roomStatusMsg.textContent = '';
+      if (room.hasPassword) {
+        pendingPasswordRoom = room;
+        passwordModalTitle.textContent = `${room.name} • Şifre Gir`;
+        joinPassInput.value = '';
+        passwordStatusMsg.textContent = '';
+        passwordModal.classList.remove('hidden');
+        joinPassInput.focus();
+      } else {
+        socket.emit('join-room', { roomId: room.id, password: '' });
+      }
+    });
+
+    row.appendChild(info);
+    row.appendChild(joinBtn);
+    roomsListEl.appendChild(row);
+  });
 }
 
 function formatCardShort(card) {
@@ -349,14 +457,16 @@ function renderScoreModal() {
 }
 
 function updateTurnUI() {
-  const isMyTurn = currentTurnSeat && currentTurnSeat === selfSeat;
+  const isMyTurn = !isSpectator && currentTurnSeat && currentTurnSeat === selfSeat;
   const turnName = currentTurnSeat ? getSeatName(currentTurnSeat) : 'Oyuncu';
 
   bidPanel.classList.add('hidden');
   trumpPanel.classList.add('hidden');
 
   if (currentPhase === 'lobby') {
-    turnIndicator.textContent = '4 koltuk dolunca oyunu başlat.';
+    turnIndicator.textContent = isSpectator
+      ? 'İzleyici modundasın • Masa kurucusunun oyunu başlatması bekleniyor.'
+      : '4 koltuk dolunca masa kurucusu oyunu başlatabilir.';
   } else if (currentPhase === 'bidding') {
     const minBid = hasAnyBid ? highestBid + 1 : 8;
     bidInput.min = String(minBid);
@@ -381,9 +491,13 @@ function updateTurnUI() {
       turnIndicator.textContent = `${turnName} koz seçiyor...`;
     }
   } else if (currentPhase === 'playing') {
-    turnIndicator.textContent = isMyTurn
-      ? 'Sıra sende! Kartını seç.'
-      : `Hamle sırası: ${turnName}`;
+    if (isSpectator) {
+      turnIndicator.textContent = `İzleyici modu • Hamle sırası: ${turnName}`;
+    } else {
+      turnIndicator.textContent = isMyTurn
+        ? 'Sıra sende! Kartını seç.'
+        : `Hamle sırası: ${turnName}`;
+    }
   } else if (currentPhase === 'round-over') {
     turnIndicator.textContent = 'Tur bitti! Yeni tur otomatik dağıtılıyor...';
   }
@@ -434,6 +548,11 @@ function renderHand() {
   handCardsEl.innerHTML = '';
   handCardsEl.className = 'hand-rows';
 
+  if (isSpectator) {
+    handCountEl.textContent = 'İzleyici';
+    return;
+  }
+
   const { topRow, bottomRow } = splitHandIntoTwoRows(myHand);
   handCountEl.textContent = `${myHand.length} Kart`;
   const canPlay = currentPhase === 'playing' && currentTurnSeat === selfSeat;
@@ -447,6 +566,10 @@ function renderHand() {
 }
 
 async function initMedia() {
+  if (isSpectator) {
+    localStream = new MediaStream();
+    return true;
+  }
   if (localStream) return true;
   try {
     localStream = await navigator.mediaDevices.getUserMedia({
@@ -504,12 +627,13 @@ function buildSeatCard(seatInfo) {
     }
   }
 
+  const hostTag = seatInfo.playerId && seatInfo.playerId === hostId ? ' 👑' : '';
   const teamTag =
     currentMode === 'paired-closed'
       ? ` [T${seatInfo.seat === 1 || seatInfo.seat === 3 ? 'A' : 'B'}]`
       : '';
   const nameLabel = seatInfo.occupied
-    ? `${seatInfo.name}${seatInfo.playerId === selfId ? ' (Sen)' : ''}${teamTag}`
+    ? `${seatInfo.name}${seatInfo.playerId === selfId ? ' (Sen)' : ''}${hostTag}${teamTag}`
     : `Koltuk ${seatInfo.seat}${teamTag} • Boş`;
 
   const footer = document.createElement('div');
@@ -568,6 +692,7 @@ function buildSeatCard(seatInfo) {
 function renderSeats() {
   const occupiedCount = seatsState.filter((s) => s.occupied).length;
   playerCountEl.textContent = `${occupiedCount}/4`;
+  updateHostAndSpectatorControls();
 
   [1, 2, 3, 4].forEach((seatNum) => {
     const info = seatsState.find((st) => st.seat === seatNum) || {
@@ -605,13 +730,14 @@ function renderSeats() {
 
       const footerEl = existingCard.querySelector('.seat-footer');
       const metaEl = existingCard.querySelector('.seat-meta');
+      const hostTag = info.playerId && info.playerId === hostId ? ' 👑' : '';
       const teamTag =
         currentMode === 'paired-closed'
           ? ` [T${info.seat === 1 || info.seat === 3 ? 'A' : 'B'}]`
           : '';
       if (footerEl) {
         footerEl.textContent = info.occupied
-          ? `${info.name}${info.playerId === selfId ? ' (Sen)' : ''}${teamTag}`
+          ? `${info.name}${info.playerId === selfId ? ' (Sen)' : ''}${hostTag}${teamTag}`
           : `Koltuk ${info.seat}${teamTag} • Boş`;
       }
       if (metaEl) {
@@ -739,7 +865,7 @@ function createPeerConnection(remoteId, isInitiator) {
   peerConnections.set(remoteId, pc);
   iceStateById.set(remoteId, pc.iceConnectionState || 'new');
 
-  if (localStream) {
+  if (localStream && !isSpectator) {
     localStream.getTracks().forEach((track) => {
       pc.addTrack(track, localStream);
     });
@@ -795,6 +921,51 @@ function syncPeerConnectionsForSeats() {
   });
 }
 
+// Masa Oluşturma ve Şifre Olayları
+createRoomBtn?.addEventListener('click', () => {
+  roomStatusMsg.textContent = '';
+  socket.emit('create-room', {
+    name: roomNameInput?.value || '',
+    password: roomPassInput?.value || '',
+    mode: roomModeSelect?.value || 'paired-closed'
+  });
+});
+
+cancelPassBtn?.addEventListener('click', () => {
+  pendingPasswordRoom = null;
+  joinPassInput.value = '';
+  passwordStatusMsg.textContent = '';
+  passwordModal.classList.add('hidden');
+});
+
+confirmPassBtn?.addEventListener('click', () => {
+  if (!pendingPasswordRoom) return;
+  socket.emit('join-room', {
+    roomId: pendingPasswordRoom.id,
+    password: joinPassInput.value || ''
+  });
+});
+
+backToRoomsBtn?.addEventListener('click', () => {
+  socket.emit('leave-room');
+});
+
+leaveRoomBtn?.addEventListener('click', () => {
+  socket.emit('leave-room');
+});
+
+joinSpectatorBtn?.addEventListener('click', async () => {
+  isSpectator = true;
+  selfSeat = null;
+  seatPickBtns.forEach((b) => (b.disabled = true));
+  joinSpectatorBtn.disabled = true;
+  statusMsg.textContent = 'İzleyici olarak bağlanılıyor...';
+  await initMedia();
+  socket.emit('join-spectator', {
+    name: nameInput.value
+  });
+});
+
 openScoreBtn.addEventListener('click', () => {
   renderScoreModal();
   scoreModal.classList.remove('hidden');
@@ -807,7 +978,9 @@ closeScoreBtn.addEventListener('click', () => {
 seatPickBtns.forEach((btn) => {
   btn.addEventListener('click', async () => {
     const chosenSeat = Number(btn.dataset.seat);
+    isSpectator = false;
     seatPickBtns.forEach((b) => (b.disabled = true));
+    if (joinSpectatorBtn) joinSpectatorBtn.disabled = true;
     statusMsg.textContent = 'Bağlanılıyor...';
 
     await initMedia();
@@ -874,6 +1047,10 @@ trumpBtns.forEach((btn) => {
 });
 
 toggleCamBtn.addEventListener('click', () => {
+  if (isSpectator) {
+    showToast('İzleyici modunda kamera kapalıdır.');
+    return;
+  }
   if (!localStream) return;
   const videoTracks = localStream.getVideoTracks();
   if (videoTracks.length === 0) {
@@ -888,6 +1065,10 @@ toggleCamBtn.addEventListener('click', () => {
 });
 
 toggleMicBtn.addEventListener('click', () => {
+  if (isSpectator) {
+    showToast('İzleyici modunda mikrofon kapalıdır.');
+    return;
+  }
   if (!localStream) return;
   const audioTracks = localStream.getAudioTracks();
   if (audioTracks.length === 0) {
@@ -901,32 +1082,122 @@ toggleMicBtn.addEventListener('click', () => {
   toggleMicBtn.classList.toggle('muted', !micEnabled);
 });
 
-socket.on('lobby-state', ({ seats, mode, phase, trumpSuit, scores }) => {
-  seatsState = seats || [];
-  currentMode = mode || 'paired-closed';
-  currentPhase = phase || 'lobby';
-  if (trumpSuit !== undefined) currentTrump = trumpSuit;
-  if (scores) latestScores = scores;
+socket.on('rooms-updated', (list) => {
+  roomsList = list || [];
+  renderRoomsList();
+});
+
+socket.on('room-error', (msg) => {
+  if (pendingPasswordRoom && !passwordModal.classList.contains('hidden')) {
+    passwordStatusMsg.textContent = msg || 'Şifre hatalı.';
+  } else {
+    roomStatusMsg.textContent = msg || 'Masa hatası.';
+  }
+});
+
+socket.on('room-joined', (data) => {
+  pendingPasswordRoom = null;
+  passwordModal.classList.add('hidden');
+  roomModal.classList.add('hidden');
+  tableApp.classList.add('hidden');
+  seatModal.classList.remove('hidden');
+
+  resetPeerConnections();
+  currentRoomId = data.roomId;
+  currentRoomName = data.roomName;
+  selfId = data.selfId;
+  selfSeat = null;
+  isSpectator = false;
+  hostId = data.hostId || null;
+  seatsState = data.seats || [];
+  spectatorsState = data.spectators || [];
+  currentMode = data.mode || 'paired-closed';
+  currentPhase = data.phase || 'lobby';
+  if (data.trumpSuit !== undefined) currentTrump = data.trumpSuit;
+  if (data.scores) latestScores = data.scores;
+
+  seatModalRoomTitle.textContent = `${currentRoomName} • Yerini Al`;
+  statusMsg.textContent = '';
+  if (joinSpectatorBtn) joinSpectatorBtn.disabled = false;
   modeSelect.value = currentMode;
   updateTrumpDisplay();
   renderSeats();
 });
 
-socket.on('seat-confirmed', ({ selfId: id, selfSeat: seat, mode, phase, trumpSuit, scores, seats }) => {
-  selfId = id;
-  selfSeat = seat;
-  currentMode = mode;
-  currentPhase = phase;
-  if (trumpSuit !== undefined) currentTrump = trumpSuit;
-  if (scores) latestScores = scores;
-  seatsState = seats || [];
+socket.on('left-room', () => {
+  resetPeerConnections();
+  clearTrickCollectTimer();
+  clearTrickGifts();
+  currentRoomId = null;
+  currentRoomName = '';
+  selfSeat = null;
+  isSpectator = false;
+  hostId = null;
+  myHand = [];
+  currentTrick = [];
+
+  tableApp.classList.add('hidden');
+  seatModal.classList.add('hidden');
+  passwordModal.classList.add('hidden');
+  roomModal.classList.remove('hidden');
+  roomStatusMsg.textContent = '';
+  if (joinSpectatorBtn) joinSpectatorBtn.disabled = false;
+});
+
+socket.on('spectator-confirmed', (data) => {
+  selfId = data.selfId;
+  selfSeat = null;
+  isSpectator = true;
+  hostId = data.hostId || null;
+  currentMode = data.mode || 'paired-closed';
+  currentPhase = data.phase || 'lobby';
+  if (data.trumpSuit !== undefined) currentTrump = data.trumpSuit;
+  if (data.scores) latestScores = data.scores;
+  seatsState = data.seats || [];
+  spectatorsState = data.spectators || [];
   modeSelect.value = currentMode;
 
   seatModal.classList.add('hidden');
+  roomModal.classList.add('hidden');
   tableApp.classList.remove('hidden');
 
   updateTrumpDisplay();
   updateTurnUI();
+  renderHand();
+  renderSeats();
+  syncPeerConnectionsForSeats();
+});
+
+socket.on('spectators-updated', (specs) => {
+  spectatorsState = specs || [];
+  updateHostAndSpectatorControls();
+});
+
+socket.on('host-updated', ({ hostId: nextHostId, seats }) => {
+  hostId = nextHostId || null;
+  if (seats) seatsState = seats;
+  renderSeats();
+});
+
+socket.on('seat-confirmed', (data) => {
+  selfId = data.selfId;
+  selfSeat = data.selfSeat;
+  isSpectator = Boolean(data.isSpectator);
+  hostId = data.hostId || hostId;
+  currentMode = data.mode;
+  currentPhase = data.phase;
+  if (data.trumpSuit !== undefined) currentTrump = data.trumpSuit;
+  if (data.scores) latestScores = data.scores;
+  seatsState = data.seats || [];
+  modeSelect.value = currentMode;
+
+  seatModal.classList.add('hidden');
+  roomModal.classList.add('hidden');
+  tableApp.classList.remove('hidden');
+
+  updateTrumpDisplay();
+  updateTurnUI();
+  renderHand();
   renderSeats();
   syncPeerConnectionsForSeats();
 });
@@ -965,7 +1236,7 @@ socket.on('round-started', (data) => {
   contractTeam = data.contractTeam || null;
   contractTarget = data.contractTarget || 0;
   if (data.scores) latestScores = data.scores;
-  myHand = data.hand || [];
+  myHand = isSpectator ? [] : data.hand || [];
   seatsState = data.seats || seatsState;
   currentTrick = [];
   isCollectingTrick = false;
@@ -1030,6 +1301,7 @@ socket.on('trump-chosen', ({ trumpSuit, contractTeam: cTeam, contractTarget: cTa
 });
 
 socket.on('hand-updated', (updatedHand) => {
+  if (isSpectator) return;
   myHand = updatedHand || [];
   renderHand();
 });
@@ -1112,6 +1384,15 @@ socket.on('game-reset', (msg) => {
 
 socket.on('game-error', (msg) => {
   showToast(msg);
+  if (seatModal && !seatModal.classList.contains('hidden')) {
+    statusMsg.textContent = msg || '';
+    seatPickBtns.forEach((btn) => {
+      const btnSeat = Number(btn.dataset.seat);
+      const info = seatsState.find((s) => s.seat === btnSeat);
+      btn.disabled = Boolean(info && info.occupied);
+    });
+    if (joinSpectatorBtn) joinSpectatorBtn.disabled = false;
+  }
 });
 
 socket.on('webrtc-signal', async ({ senderId, signal }) => {
