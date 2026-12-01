@@ -111,6 +111,17 @@ function isRedSuit(suit) {
   return suit === 'hearts' || suit === 'diamonds';
 }
 
+function getValidatedPlayerName() {
+  const rawName = (nameInput?.value || '').trim();
+  if (!rawName) {
+    statusMsg.textContent = 'Lütfen adını gir; isim alanı boş bırakılamaz.';
+    nameInput?.focus();
+    return null;
+  }
+  statusMsg.textContent = '';
+  return rawName;
+}
+
 function splitHandIntoTwoRows(cards) {
   const topRow = cards
     .filter((c) => c.suit === 'clubs' || c.suit === 'hearts')
@@ -131,14 +142,15 @@ function splitHandIntoTwoRows(cards) {
   return { topRow, bottomRow };
 }
 
+// 0: Alt (Kendi koltuğu), 1: Sağ (Sağdaki koltuk), 2: Üst (Karşı koltuk), 3: Sol (Solundaki koltuk)
 function getVisualSlotBySeat(seatNum) {
-  const anchorSeat = selfSeat || 3;
+  const anchorSeat = selfSeat || 1;
   const offset = (seatNum - anchorSeat + 4) % 4;
   const mapByOffset = {
     0: 3,
-    1: 2,
+    1: 4,
     2: 1,
-    3: 4
+    3: 2
   };
   return mapByOffset[offset] || seatNum;
 }
@@ -150,9 +162,9 @@ function triggerDealAnimation() {
 
   const targets = [
     { x: 0, y: -210, rot: -14 },
-    { x: -170, y: -30, rot: -26 },
     { x: 170, y: -30, rot: 26 },
-    { x: 0, y: 210, rot: 12 }
+    { x: 0, y: 210, rot: 12 },
+    { x: -170, y: -30, rot: -26 }
   ];
 
   const cardCount = 16;
@@ -1010,6 +1022,9 @@ leaveRoomBtn?.addEventListener('click', () => {
 });
 
 joinSpectatorBtn?.addEventListener('click', async () => {
+  const playerName = getValidatedPlayerName();
+  if (!playerName) return;
+
   isSpectator = true;
   selfSeat = null;
   seatPickBtns.forEach((b) => (b.disabled = true));
@@ -1017,7 +1032,7 @@ joinSpectatorBtn?.addEventListener('click', async () => {
   statusMsg.textContent = 'İzleyici olarak bağlanılıyor...';
   await initMedia();
   socket.emit('join-spectator', {
-    name: nameInput.value
+    name: playerName
   });
 });
 
@@ -1032,6 +1047,9 @@ closeScoreBtn.addEventListener('click', () => {
 
 seatPickBtns.forEach((btn) => {
   btn.addEventListener('click', async () => {
+    const playerName = getValidatedPlayerName();
+    if (!playerName) return;
+
     const chosenSeat = Number(btn.dataset.seat);
     isSpectator = false;
     seatPickBtns.forEach((b) => (b.disabled = true));
@@ -1040,7 +1058,7 @@ seatPickBtns.forEach((btn) => {
 
     await initMedia();
     socket.emit('select-seat', {
-      name: nameInput.value,
+      name: playerName,
       seat: chosenSeat
     });
   });
