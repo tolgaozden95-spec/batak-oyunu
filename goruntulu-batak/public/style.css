@@ -6,7 +6,7 @@
 }
 
 body {
-  background: #0d1612;
+  background: #0b1611;
   color: #f4f7f5;
   min-height: 100vh;
   overflow-x: hidden;
@@ -326,7 +326,7 @@ body {
 
 .middle-row {
   display: grid;
-  grid-template-columns: minmax(190px, 240px) 1fr minmax(190px, 240px);
+  grid-template-columns: minmax(175px, 220px) 1fr minmax(175px, 220px);
   align-items: center;
   gap: 14px;
 }
@@ -340,8 +340,8 @@ body {
 .seat-card {
   position: relative;
   width: 100%;
-  min-width: 190px;
-  max-width: 240px;
+  min-width: 175px;
+  max-width: 220px;
   background: rgba(9, 19, 14, 0.84);
   border: 2px solid rgba(255, 255, 255, 0.16);
   border-radius: 14px;
@@ -357,7 +357,7 @@ body {
 .seat-video {
   width: 100%;
   aspect-ratio: 16 / 10;
-  max-height: 135px;
+  max-height: 125px;
   object-fit: cover;
   display: block;
   background: #08120c;
@@ -418,7 +418,7 @@ body {
 }
 
 .center-pot {
-  min-height: 185px;
+  min-height: 175px;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -431,7 +431,7 @@ body {
 }
 
 .center-trump-banner {
-  max-width: 440px;
+  max-width: 420px;
   font-size: 13px;
   font-weight: 700;
   color: #ffe59e;

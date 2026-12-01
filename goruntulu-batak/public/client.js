@@ -70,7 +70,6 @@ const MODE_LABELS = {
   spades: 'Koz Maça'
 };
 
-// Üst sıra: Sinek -> Kupa | Alt sıra: Karo -> Maça
 const TOP_ROW_ORDER = {
   clubs: 0,
   hearts: 1
@@ -105,7 +104,6 @@ function splitHandIntoTwoRows(cards) {
   return { topRow, bottomRow };
 }
 
-// Kendi koltuğumuz (selfSeat) her zaman en altta (slot 3) görünecek şekilde masa yerleşimi
 function getVisualSlotBySeat(seatNum) {
   const anchorSeat = selfSeat || 3;
   const offset = (seatNum - anchorSeat + 4) % 4;
@@ -457,7 +455,7 @@ async function initMedia() {
   if (localStream) return true;
   try {
     localStream = await navigator.mediaDevices.getUserMedia({
-      video: { width: { ideal: 320 }, height: { ideal: 240 }, frameRate: { ideal: 20, max: 24 } },
+      video: { width: { ideal: 320 }, height: { ideal: 240 }, frameRate: { ideal: 18, max: 24 } },
       audio: true
     });
     return true;
@@ -649,6 +647,34 @@ function renderSeats() {
         }
         metaEl.textContent = baseMeta;
       }
+
+      const activeGift = activeGiftBySeat[info.seat];
+      const existingGiftStage = existingCard.querySelector('.seat-gift-stage');
+      if (activeGift && info.occupied) {
+        if (existingGiftStage) {
+          existingGiftStage.innerHTML = `
+            <div class="gift-art-wrap">${getAnimatedGiftSvg(activeGift.gift.id)}</div>
+            <div class="gift-stage-text">
+              <span class="gift-stage-title">${activeGift.gift.label}</span>
+              <span class="gift-stage-from">${activeGift.fromName}'dan</span>
+            </div>
+          `;
+        } else {
+          const stage = document.createElement('div');
+          stage.className = 'seat-gift-stage';
+          stage.innerHTML = `
+            <div class="gift-art-wrap">${getAnimatedGiftSvg(activeGift.gift.id)}</div>
+            <div class="gift-stage-text">
+              <span class="gift-stage-title">${activeGift.gift.label}</span>
+              <span class="gift-stage-from">${activeGift.fromName}'dan</span>
+            </div>
+          `;
+          existingCard.appendChild(stage);
+        }
+      } else if (existingGiftStage) {
+        existingGiftStage.remove();
+      }
+
       return;
     }
 
