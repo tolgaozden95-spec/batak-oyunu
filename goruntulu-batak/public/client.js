@@ -154,7 +154,7 @@ function isCurrentUserHost() {
 // Sadece masa kurucusuna özel kedi-çay kontrol elemanları
 const hostCatControls = (() => {
   const anchor = openGiftBtn?.parentElement || document.querySelector('.controls-bar') || tableApp;
-  if (!anchor) return { wrapper: null, btn: null, popover: null, select: null };
+  if (!anchor) return { wrapper: null, btn: null, popover: null, select: null, setOpen: () => {} };
 
   const wrapper = document.createElement('div');
   wrapper.id = 'host-cat-tea-wrapper';
@@ -169,9 +169,12 @@ const hostCatControls = (() => {
 
   const popover = document.createElement('div');
   popover.id = 'host-cat-tea-popover';
-  popover.className = 'hidden';
   popover.style.cssText =
-    'position:absolute;bottom:calc(100% + 8px);right:0;z-index:60;min-width:210px;background:rgba(12,24,18,0.96);border:1px solid rgba(255,209,102,0.55);border-radius:12px;padding:10px;box-shadow:0 10px 24px rgba(0,0,0,0.55);display:flex;flex-direction:column;gap:8px;';
+    'position:fixed;bottom:76px;right:16px;z-index:9999;min-width:220px;background:rgba(12,24,18,0.98);border:1px solid rgba(255,209,102,0.65);border-radius:12px;padding:10px;box-shadow:0 12px 28px rgba(0,0,0,0.65);display:none;flex-direction:column;gap:8px;';
+
+  const setOpen = (open) => {
+    popover.style.display = open ? 'flex' : 'none';
+  };
 
   const title = document.createElement('div');
   title.style.cssText = 'font-size:12px;font-weight:700;color:#ffd166;';
@@ -187,10 +190,11 @@ const hostCatControls = (() => {
   sendBtn.className = 'btn-glow';
   sendBtn.textContent = 'Kediyi Sal (4.5sn)';
 
-  sendBtn.addEventListener('click', () => {
+  sendBtn.addEventListener('click', (e) => {
+    e.stopPropagation();
     if (!isCurrentUserHost()) {
       showToast('Bu şakayı sadece masa sahibi yapabilir.');
-      popover.classList.add('hidden');
+      setOpen(false);
       return;
     }
     const targetSeat = Number(select.value);
@@ -199,17 +203,23 @@ const hostCatControls = (() => {
       return;
     }
     socket.emit('trigger-cat-tea', { toSeat: targetSeat });
-    popover.classList.add('hidden');
+    setOpen(false);
   });
 
   btn.addEventListener('click', (e) => {
+    e.preventDefault();
     e.stopPropagation();
     if (!isCurrentUserHost()) {
-      popover.classList.add('hidden');
+      setOpen(false);
       return;
     }
     syncCatTeaTargetDropdown();
-    popover.classList.toggle('hidden');
+    const isCurrentlyOpen = popover.style.display === 'flex';
+    setOpen(!isCurrentlyOpen);
+  });
+
+  popover.addEventListener('click', (e) => {
+    e.stopPropagation();
   });
 
   popover.appendChild(title);
@@ -224,13 +234,13 @@ const hostCatControls = (() => {
     anchor.appendChild(wrapper);
   }
 
-  return { wrapper, btn, popover, select };
+  return { wrapper, btn, popover, select, setOpen };
 })();
 
 document.addEventListener('click', (e) => {
-  if (!hostCatControls.popover || hostCatControls.popover.classList.contains('hidden')) return;
+  if (!hostCatControls.popover || hostCatControls.popover.style.display !== 'flex') return;
   if (!hostCatControls.popover.contains(e.target) && e.target !== hostCatControls.btn) {
-    hostCatControls.popover.classList.add('hidden');
+    hostCatControls.setOpen(false);
   }
 });
 
@@ -472,11 +482,8 @@ function updateHostAndSpectatorControls() {
   if (hostCatControls.wrapper) {
     hostCatControls.wrapper.style.display = canHostTriggerCat ? 'inline-flex' : 'none';
   }
-  if (hostCatControls.btn) {
-    hostCatControls.btn.classList.toggle('hidden', !canHostTriggerCat);
-  }
-  if (!canHostTriggerCat && hostCatControls.popover) {
-    hostCatControls.popover.classList.add('hidden');
+  if (!canHostTriggerCat && hostCatControls.setOpen) {
+    hostCatControls.setOpen(false);
   }
 
   if (spectatorCountEl) {
@@ -870,9 +877,11 @@ function appendSeatOverlays(card, seatInfo) {
   if (activeCatTea && seatInfo.occupied) {
     const catBox = document.createElement('div');
     catBox.className = 'cat-tea-overlay';
+    catBox.style.cssText =
+      'position:absolute;inset:6px;z-index:25;pointer-events:none;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;background:rgba(10,20,15,0.82);border:1px solid rgba(255,209,102,0.75);border-radius:12px;';
     catBox.innerHTML = `
       ${getDancingTeaCatSvg()}
-      <div class="cat-tea-label">Çaylı Kedi • ${activeCatTea.fromName}</div>
+      <div class="cat-tea-label" style="font-size:11px;font-weight:800;color:#ffd166;text-shadow:0 1px 4px rgba(0,0,0,0.9);text-align:center;padding:0 4px;">Çaylı Kedi • ${activeCatTea.fromName}</div>
     `;
     card.appendChild(catBox);
   }
@@ -882,6 +891,7 @@ function buildSeatCard(seatInfo) {
   const card = document.createElement('div');
   const isActive = currentTurnSeat && seatInfo.seat === currentTurnSeat;
   card.className = `seat-card ${isActive ? 'active-turn' : ''}`;
+  card.style.position = 'relative';
 
   const video = document.createElement('video');
   video.className = 'seat-video';
@@ -977,6 +987,7 @@ function renderSeats() {
     ) {
       const isActive = Boolean(currentTurnSeat && info.seat === currentTurnSeat);
       existingCard.className = `seat-card ${isActive ? 'active-turn' : ''}`;
+      existingCard.style.position = 'relative';
 
       if (targetStream && existingVideo.srcObject !== targetStream) {
         existingVideo.srcObject = targetStream;
