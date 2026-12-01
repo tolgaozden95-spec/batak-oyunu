@@ -124,7 +124,6 @@ function getAnimatedGiftSvg(giftId) {
         <path class="gift-steam-line delay-1" d="M20 11 Q22 7 19 4" />
         <path class="gift-steam-line delay-2" d="M26 11 Q24 7 27 4" />
         <path d="M13 15 H27 L25 27 C24.5 29.5 15.5 29.5 15 27 Z" fill="#c83228" stroke="#ffd166" stroke-width="1.3" />
-        <path d="M14.2 19 H25.8 L25.2 26.8 C24.8 28.8 15.2 28.8 14.8 26.8 Z" fill="#8b1812" opacity="0.65" />
         <ellipse cx="20" cy="31" rx="10" ry="2.2" fill="#e6ecf0" opacity="0.9" />
       </svg>
     `;
@@ -135,22 +134,17 @@ function getAnimatedGiftSvg(giftId) {
         <path class="gift-steam-line" d="M14 12 Q12 8 15 5" />
         <path class="gift-steam-line delay-2" d="M21 12 Q23 8 20 5" />
         <path d="M10 15 H26 V22 C26 26.5 22.5 29 18 29 C13.5 29 10 26.5 10 22 Z" fill="#f7f9fb" stroke="#cbd5e1" stroke-width="1.2" />
-        <path d="M26 17 H29.5 C31.5 17 32.5 18.5 32.5 20.5 C32.5 22.5 31.2 24 29 24 H26" fill="none" stroke="#f7f9fb" stroke-width="2.4" stroke-linecap="round" />
         <ellipse cx="18" cy="15.5" rx="7.2" ry="2.1" fill="#6f4428" />
-        <ellipse cx="15.5" cy="15.4" rx="2.6" ry="1.1" fill="#d8b08c" opacity="0.85" />
         <ellipse cx="19" cy="31.2" rx="11.5" ry="2.2" fill="#e2e8f0" opacity="0.9" />
       </svg>
     `;
   }
   return `
     <svg class="gift-svg gift-zurna-anim" viewBox="0 0 40 40">
-      <path class="gift-steam-line" d="M26 10 Q29 7 32 5" />
       <g transform="rotate(-28 20 20)">
         <rect x="8" y="14" width="24" height="12" rx="5" fill="#f3c677" stroke="#b67b28" stroke-width="1.4" />
         <path d="M12 14.8 H28 V18 H12 Z" fill="#d9534f" opacity="0.85" />
         <path d="M13 22 H27 V25.2 H13 Z" fill="#4aa95b" opacity="0.85" />
-        <ellipse cx="29.5" cy="20" rx="2.5" ry="5.5" fill="#fde6b4" stroke="#b67b28" stroke-width="1.2" />
-        <path d="M10 15 L14 20 L10 25" fill="none" stroke="#fff7e0" stroke-width="1.5" stroke-linecap="round" />
       </g>
     </svg>
   `;
@@ -455,16 +449,16 @@ async function initMedia() {
   if (localStream) return true;
   try {
     localStream = await navigator.mediaDevices.getUserMedia({
-      video: { width: { ideal: 320 }, height: { ideal: 240 }, frameRate: { ideal: 18, max: 24 } },
+      video: true,
       audio: true
     });
     return true;
   } catch (err) {
     localStream = new MediaStream();
     const reason = err && err.name ? ` (${err.name})` : '';
-    const msg = `Kamera/mikrofon açılamadı${reason}. Tarayıcı izinlerini ve başka uygulamada açık olmadığını kontrol et.`;
+    const msg = `Kamera/mikrofon açılamadı${reason}. Tarayıcı izinlerini kontrol et.`;
     statusMsg.textContent = msg;
-    if (typeof showToast === 'function' && tableApp && !tableApp.classList.contains('hidden')) {
+    if (tableApp && !tableApp.classList.contains('hidden')) {
       showToast(msg);
     }
     return true;
