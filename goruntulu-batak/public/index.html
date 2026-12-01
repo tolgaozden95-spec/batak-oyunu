@@ -10,7 +10,6 @@
   <div class="ambient-glow glow-one"></div>
   <div class="ambient-glow glow-two"></div>
 
-  <!-- Kart Dağıtma Animasyon Katmanı -->
   <div id="deal-overlay" class="deal-overlay hidden">
     <div id="deal-deck-stage" class="deal-deck-stage"></div>
   </div>
@@ -38,6 +37,15 @@
             <option value="paired-closed" selected>Eşli Batak (Kapalı)</option>
             <option value="auction">İhaleli Batak</option>
             <option value="spades">Koz Maça</option>
+          </select>
+        </div>
+        <div class="room-target-row">
+          <label for="room-target-select" class="room-target-label">Oyun Bitiş Puanı:</label>
+          <select id="room-target-select" class="room-mode-field">
+            <option value="51">51 Puan</option>
+            <option value="101" selected>101 Puan</option>
+            <option value="151">151 Puan</option>
+            <option value="202">202 Puan</option>
           </select>
         </div>
         <button id="create-room-btn" type="button" class="btn-glow full-width-btn">Masa Oluştur ve Gir</button>
@@ -113,6 +121,7 @@
         <span id="room-badge" class="count-chip">Masa</span>
         <span id="player-count" class="count-chip">0/4</span>
         <span id="spectator-count" class="count-chip">👀 0</span>
+        <span id="target-score-badge" class="count-chip">Hedef: 101</span>
         <select id="mode-select">
           <option value="paired-closed" selected>Eşli Batak (Kapalı)</option>
           <option value="auction">İhaleli Batak</option>
@@ -149,7 +158,6 @@
 
     <div id="toast-bar" class="toast-bar hidden"></div>
 
-    <!-- Ekran Ortasında Konumlanan İHALEYE GİR Paneli -->
     <div id="bid-panel" class="bid-center-overlay hidden">
       <div class="bid-dock">
         <div class="bid-dock-title">İHALEYE GİR</div>
@@ -164,7 +172,6 @@
       </div>
     </div>
 
-    <!-- Büyük Koz Seçme Ekranı -->
     <div id="trump-panel" class="trump-center-overlay hidden">
       <div class="trump-dock">
         <div class="trump-dock-title">İHALE SENDE • KOZ SEÇ</div>

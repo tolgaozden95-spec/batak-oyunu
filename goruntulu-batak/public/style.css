@@ -110,7 +110,27 @@ body {
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: 8px;
+  margin-bottom: 8px;
+}
+
+.room-target-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
   margin-bottom: 10px;
+}
+
+.room-target-label {
+  font-size: 12px;
+  font-weight: 700;
+  color: #d6e8de;
+  white-space: nowrap;
+}
+
+.room-target-row .room-mode-field {
+  flex: 1;
+  min-height: 36px;
 }
 
 .room-pass-field {
@@ -142,7 +162,7 @@ body {
   display: flex;
   flex-direction: column;
   gap: 8px;
-  max-height: 210px;
+  max-height: 200px;
   overflow-y: auto;
 }
 
@@ -466,7 +486,6 @@ body {
   text-align: center;
 }
 
-/* Ekran Ortasında Kartları Kapatmayan İHALEYE GİR Overlay */
 .bid-center-overlay {
   position: fixed;
   inset: 0;
@@ -574,7 +593,6 @@ body {
   cursor: not-allowed;
 }
 
-/* Büyük Koz Seçme Ekranı ve Amblemleri */
 .trump-center-overlay {
   position: fixed;
   inset: 0;
@@ -659,7 +677,6 @@ body {
   letter-spacing: 0.8px;
 }
 
-/* Kart Dağıtma Animasyonu */
 .deal-overlay {
   position: fixed;
   inset: 0;
@@ -1035,7 +1052,6 @@ body {
   }
 }
 
-/* Dikey telefon ve tablet düzeni (820px ve altı) */
 @media (max-width: 820px) {
   .top-bar {
     padding: 8px 10px;
@@ -1132,7 +1148,6 @@ body {
   }
 }
 
-/* Dar dikey telefon ekranları (480px ve altı) */
 @media (max-width: 480px) {
   .modal-card {
     padding: 18px 14px;
@@ -1146,6 +1161,12 @@ body {
   .room-create-row,
   .pass-actions-grid {
     grid-template-columns: 1fr;
+  }
+
+  .room-target-row {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 4px;
   }
 
   .seat-picker {

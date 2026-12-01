@@ -4,6 +4,7 @@ const roomModal = document.getElementById('room-modal');
 const roomNameInput = document.getElementById('room-name-input');
 const roomPassInput = document.getElementById('room-pass-input');
 const roomModeSelect = document.getElementById('room-mode-select');
+const roomTargetSelect = document.getElementById('room-target-select');
 const createRoomBtn = document.getElementById('create-room-btn');
 const roomsListEl = document.getElementById('rooms-list');
 const roomStatusMsg = document.getElementById('room-status-msg');
@@ -47,6 +48,7 @@ const slotEls = {
 const roomBadgeEl = document.getElementById('room-badge');
 const playerCountEl = document.getElementById('player-count');
 const spectatorCountEl = document.getElementById('spectator-count');
+const targetScoreBadgeEl = document.getElementById('target-score-badge');
 const modeSelect = document.getElementById('mode-select');
 const startGameBtn = document.getElementById('start-game-btn');
 const leaveRoomBtn = document.getElementById('leave-room-btn');
@@ -224,6 +226,7 @@ let remoteStreamsById = new Map();
 let myHand = [];
 let currentTurnSeat = null;
 let currentMode = 'paired-closed';
+let targetScore = 101;
 let currentTrump = null;
 let currentPhase = 'lobby';
 let currentTrick = [];
@@ -278,7 +281,7 @@ function showToast(message) {
   clearTimeout(showToast._timer);
   showToast._timer = setTimeout(() => {
     toastBar.classList.add('hidden');
-  }, 3400);
+  }, 3800);
 }
 
 function updateHostAndSpectatorControls() {
@@ -291,6 +294,9 @@ function updateHostAndSpectatorControls() {
 
   if (spectatorCountEl) {
     spectatorCountEl.textContent = `👀 ${spectatorsState.length}`;
+  }
+  if (targetScoreBadgeEl) {
+    targetScoreBadgeEl.textContent = `Hedef: ${targetScore}`;
   }
   if (roomBadgeEl) {
     roomBadgeEl.textContent = currentRoomName
@@ -318,9 +324,10 @@ function renderRoomsList() {
     info.style.cssText = 'min-width:0;flex:1;';
     const lockIcon = room.hasPassword ? '🔒 ' : '🔓 ';
     const modeText = MODE_LABELS[room.mode] || room.mode;
+    const goalText = room.targetScore ? ` • Bitiş: ${room.targetScore}` : '';
     info.innerHTML = `
       <div style="font-size:13px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${lockIcon}${room.name}</div>
-      <div style="font-size:11px;color:#b7d1c3;">${modeText} • Oyuncu: ${room.playerCount}/${room.maxPlayers} • İzleyici: ${room.spectatorCount}</div>
+      <div style="font-size:11px;color:#b7d1c3;">${modeText}${goalText} • Oyuncu: ${room.playerCount}/${room.maxPlayers} • İzleyici: ${room.spectatorCount}</div>
     `;
 
     const joinBtn = document.createElement('button');
@@ -450,16 +457,21 @@ function updateTrumpDisplay() {
               : ''
           }`
         : '';
-    centerTrumpBanner.textContent = `Koz: ${label} (${modeText})${contractText}`;
+    centerTrumpBanner.textContent = `Koz: ${label} (${modeText} • Bitiş ${targetScore})${contractText}`;
   } else {
     trumpBadge.textContent = 'KOZ: BEKLENİYOR';
-    centerTrumpBanner.textContent = `Koz: İhale / Seçim Bekleniyor (${modeText})`;
+    centerTrumpBanner.textContent = `Koz: İhale / Seçim Bekleniyor (${modeText} • Bitiş ${targetScore})`;
   }
 }
 
 function renderScoreModal() {
   scoreModalBody.innerHTML = '';
   const scores = latestScores || { teamA: 0, teamB: 0, soloBySeat: {} };
+
+  const headerRow = document.createElement('div');
+  headerRow.className = 'score-row';
+  headerRow.innerHTML = `<span>Bitiş Puanı</span><strong>${targetScore} puan</strong>`;
+  scoreModalBody.appendChild(headerRow);
 
   if (currentMode === 'paired-closed') {
     const p1 = getSeatName(1);
@@ -475,7 +487,7 @@ function renderScoreModal() {
     rows.forEach((r) => {
       const rowEl = document.createElement('div');
       rowEl.className = 'score-row';
-      rowEl.innerHTML = `<span>${r.label}</span><strong>${r.value} puan</strong>`;
+      rowEl.innerHTML = `<span>${r.label}</span><strong>${r.value} / ${targetScore} puan</strong>`;
       scoreModalBody.appendChild(rowEl);
     });
   } else {
@@ -484,7 +496,7 @@ function renderScoreModal() {
       if (!info || !info.occupied) return;
       const rowEl = document.createElement('div');
       rowEl.className = 'score-row';
-      rowEl.innerHTML = `<span>${info.name} (Koltuk ${s})</span><strong>${scores.soloBySeat?.[s] ?? 0} puan</strong>`;
+      rowEl.innerHTML = `<span>${info.name} (Koltuk ${s})</span><strong>${scores.soloBySeat?.[s] ?? 0} / ${targetScore} puan</strong>`;
       scoreModalBody.appendChild(rowEl);
     });
   }
@@ -541,7 +553,9 @@ function updateTurnUI() {
         : `Hamle sırası: ${turnName}`;
     }
   } else if (currentPhase === 'round-over') {
-    turnIndicator.textContent = 'Tur bitti! Yeni tur otomatik dağıtılıyor...';
+    turnIndicator.textContent = 'Tur bitti! Sıradaki dağıtıcı yeni turu açıyor...';
+  } else if (currentPhase === 'game-over') {
+    turnIndicator.textContent = `Oyun bitti! (${targetScore} puana ulaşıldı)`;
   }
 }
 
@@ -671,13 +685,14 @@ function buildSeatCard(seatInfo) {
   }
 
   const hostTag = seatInfo.playerId && seatInfo.playerId === hostId ? ' 👑' : '';
+  const dealerTag = seatInfo.isDealer ? ' 🃏' : '';
   const teamTag =
     currentMode === 'paired-closed'
       ? ` [T${seatInfo.seat === 1 || seatInfo.seat === 3 ? 'A' : 'B'}]`
       : '';
   const nameLabel = seatInfo.occupied
-    ? `${seatInfo.name}${seatInfo.playerId === selfId ? ' (Sen)' : ''}${hostTag}${teamTag}`
-    : `Koltuk ${seatInfo.seat}${teamTag} • Boş`;
+    ? `${seatInfo.name}${seatInfo.playerId === selfId ? ' (Sen)' : ''}${hostTag}${dealerTag}${teamTag}`
+    : `Koltuk ${seatInfo.seat}${dealerTag}${teamTag} • Boş`;
 
   const footer = document.createElement('div');
   footer.className = 'seat-footer';
@@ -691,14 +706,12 @@ function buildSeatCard(seatInfo) {
       teamKey === 'teamA'
         ? (tricksWonBySeat[1] || 0) + (tricksWonBySeat[3] || 0)
         : (tricksWonBySeat[2] || 0) + (tricksWonBySeat[4] || 0);
-    const targetText =
-      contractTeam === teamKey && contractTarget > 0 ? ` / Hedef ${contractTarget}` : '';
-    meta.textContent = `Takım El: ${teamTricks}${targetText}`;
+    const totalTeamScore = teamKey === 'teamA' ? latestScores.teamA : latestScores.teamB;
+    meta.textContent = `El: ${teamTricks} • Puan: ${totalTeamScore}/${targetScore}`;
   } else {
     const soloTricks = tricksWonBySeat[seatInfo.seat] || 0;
-    const bidText =
-      highestBidderSeat === seatInfo.seat && highestBid > 0 ? ` • İhale: ${highestBid}` : '';
-    meta.textContent = `Alınan: ${soloTricks}${bidText}`;
+    const soloScore = latestScores.soloBySeat?.[seatInfo.seat] ?? 0;
+    meta.textContent = `El: ${soloTricks} • Puan: ${soloScore}/${targetScore}`;
   }
 
   if (seatInfo.occupied && seatInfo.playerId && seatInfo.playerId !== selfId) {
@@ -774,14 +787,15 @@ function renderSeats() {
       const footerEl = existingCard.querySelector('.seat-footer');
       const metaEl = existingCard.querySelector('.seat-meta');
       const hostTag = info.playerId && info.playerId === hostId ? ' 👑' : '';
+      const dealerTag = info.isDealer ? ' 🃏' : '';
       const teamTag =
         currentMode === 'paired-closed'
           ? ` [T${info.seat === 1 || info.seat === 3 ? 'A' : 'B'}]`
           : '';
       if (footerEl) {
         footerEl.textContent = info.occupied
-          ? `${info.name}${info.playerId === selfId ? ' (Sen)' : ''}${hostTag}${teamTag}`
-          : `Koltuk ${info.seat}${teamTag} • Boş`;
+          ? `${info.name}${info.playerId === selfId ? ' (Sen)' : ''}${hostTag}${dealerTag}${teamTag}`
+          : `Koltuk ${info.seat}${dealerTag}${teamTag} • Boş`;
       }
       if (metaEl) {
         let baseMeta = '';
@@ -791,14 +805,12 @@ function renderSeats() {
             teamKey === 'teamA'
               ? (tricksWonBySeat[1] || 0) + (tricksWonBySeat[3] || 0)
               : (tricksWonBySeat[2] || 0) + (tricksWonBySeat[4] || 0);
-          const targetText =
-            contractTeam === teamKey && contractTarget > 0 ? ` / Hedef ${contractTarget}` : '';
-          baseMeta = `Takım El: ${teamTricks}${targetText}`;
+          const totalTeamScore = teamKey === 'teamA' ? latestScores.teamA : latestScores.teamB;
+          baseMeta = `El: ${teamTricks} • Puan: ${totalTeamScore}/${targetScore}`;
         } else {
           const soloTricks = tricksWonBySeat[info.seat] || 0;
-          const bidText =
-            highestBidderSeat === info.seat && highestBid > 0 ? ` • İhale: ${highestBid}` : '';
-          baseMeta = `Alınan: ${soloTricks}${bidText}`;
+          const soloScore = latestScores.soloBySeat?.[info.seat] ?? 0;
+          baseMeta = `El: ${soloTricks} • Puan: ${soloScore}/${targetScore}`;
         }
         if (info.occupied && info.playerId && info.playerId !== selfId) {
           const iceState = iceStateById.get(info.playerId) || 'bekleniyor';
@@ -969,7 +981,8 @@ createRoomBtn?.addEventListener('click', () => {
   socket.emit('create-room', {
     name: roomNameInput?.value || '',
     password: roomPassInput?.value || '',
-    mode: roomModeSelect?.value || 'paired-closed'
+    mode: roomModeSelect?.value || 'paired-closed',
+    targetScore: Number(roomTargetSelect?.value || 101)
   });
 });
 
@@ -1158,6 +1171,7 @@ socket.on('room-joined', (data) => {
   seatsState = data.seats || [];
   spectatorsState = data.spectators || [];
   currentMode = data.mode || 'paired-closed';
+  if (data.targetScore) targetScore = data.targetScore;
   currentPhase = data.phase || 'lobby';
   if (data.trumpSuit !== undefined) currentTrump = data.trumpSuit;
   if (data.scores) latestScores = data.scores;
@@ -1196,6 +1210,7 @@ socket.on('spectator-confirmed', (data) => {
   isSpectator = true;
   hostId = data.hostId || null;
   currentMode = data.mode || 'paired-closed';
+  if (data.targetScore) targetScore = data.targetScore;
   currentPhase = data.phase || 'lobby';
   if (data.trumpSuit !== undefined) currentTrump = data.trumpSuit;
   if (data.scores) latestScores = data.scores;
@@ -1231,6 +1246,7 @@ socket.on('seat-confirmed', (data) => {
   isSpectator = Boolean(data.isSpectator);
   hostId = data.hostId || hostId;
   currentMode = data.mode;
+  if (data.targetScore) targetScore = data.targetScore;
   currentPhase = data.phase;
   if (data.trumpSuit !== undefined) currentTrump = data.trumpSuit;
   if (data.scores) latestScores = data.scores;
@@ -1254,8 +1270,9 @@ socket.on('seats-updated', (seats) => {
   syncPeerConnectionsForSeats();
 });
 
-socket.on('mode-updated', ({ mode, trumpSuit, seats }) => {
+socket.on('mode-updated', ({ mode, targetScore: ts, trumpSuit, seats }) => {
   currentMode = mode;
+  if (ts) targetScore = ts;
   if (trumpSuit !== undefined) currentTrump = trumpSuit;
   if (seats) seatsState = seats;
   modeSelect.value = mode;
@@ -1273,6 +1290,7 @@ socket.on('round-started', (data) => {
   clearTrickCollectTimer();
   clearTrickGifts();
   currentMode = data.mode;
+  if (data.targetScore) targetScore = data.targetScore;
   currentPhase = data.phase;
   currentTrump = data.trumpSuit || null;
   currentTurnSeat = data.turnSeat;
@@ -1290,8 +1308,11 @@ socket.on('round-started', (data) => {
 
   triggerDealAnimation();
 
+  const dealerName = getSeatName(data.dealerSeat);
   if (data.roundNumber > 1) {
-    showToast(`Tur #${data.roundNumber} başladı! Kartlar dağıtıldı.`);
+    showToast(`Tur #${data.roundNumber} başladı! Dağıtıcı: ${dealerName}`);
+  } else {
+    showToast(`Oyun başladı! İlk dağıtıcı: ${dealerName} (Bitiş: ${targetScore})`);
   }
 
   updateTrumpDisplay();
@@ -1409,10 +1430,25 @@ socket.on('round-ended', ({ tricksWonBySeat: tw, scores, roundSummary }) => {
   if (scores) latestScores = scores;
   currentPhase = 'round-over';
   currentTurnSeat = null;
-  showToast(`${roundSummary || 'Tur bitti!'} Yeni tur hazırlanıyor...`);
+  showToast(`${roundSummary || 'Tur bitti!'} Sıradaki dağıtıcı yeni turu açıyor...`);
+  updateTrumpDisplay();
   updateTurnUI();
   renderHand();
   renderSeats();
+});
+
+socket.on('game-finished', ({ tricksWonBySeat: tw, scores, winnerSummary }) => {
+  tricksWonBySeat = tw || tricksWonBySeat;
+  if (scores) latestScores = scores;
+  currentPhase = 'game-over';
+  currentTurnSeat = null;
+  showToast(winnerSummary || 'Oyun tamamlandı!');
+  updateTrumpDisplay();
+  updateTurnUI();
+  renderHand();
+  renderSeats();
+  renderScoreModal();
+  scoreModal.classList.remove('hidden');
 });
 
 socket.on('game-reset', (msg) => {
