@@ -1,0 +1,135 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Batak Lounge • 4 Kişilik Özel Masa</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <div class="ambient-glow glow-one"></div>
+  <div class="ambient-glow glow-two"></div>
+
+  <div id="slam-overlay" class="slam-overlay hidden">
+    <div id="slam-banner" class="slam-banner">
+      <div id="slam-title" class="slam-title">Ahahaha Pattttlattım seni!</div>
+      <div id="slam-sub" class="slam-sub">Kozla aldı!</div>
+    </div>
+  </div>
+
+  <div id="seat-modal" class="modal">
+    <div class="modal-card glass-panel">
+      <div class="brand-tag">ÖZEL VİDEO BATAK KULÜBÜ</div>
+      <h2>Masanın Başında Yerini Al</h2>
+      <p>Adını gir ve karşılıklı eşleşeceğin koltuğa otur.</p>
+      <div class="team-legend">
+        <span class="pill-a">Takım A: Koltuk 1 ↔ 3</span>
+        <span class="pill-b">Takım B: Koltuk 2 ↔ 4</span>
+      </div>
+      <input id="name-input" type="text" maxlength="16" placeholder="Adın veya lakabın..." />
+
+      <div id="seat-picker" class="seat-picker">
+        <button type="button" class="seat-pick-btn" data-seat="1">Koltuk 1 • Takım A</button>
+        <button type="button" class="seat-pick-btn" data-seat="2">Koltuk 2 • Takım B</button>
+        <button type="button" class="seat-pick-btn" data-seat="3">Koltuk 3 • Takım A</button>
+        <button type="button" class="seat-pick-btn" data-seat="4">Koltuk 4 • Takım B</button>
+      </div>
+
+      <p id="status-msg" class="status-text"></p>
+    </div>
+  </div>
+
+  <div id="score-modal" class="modal hidden">
+    <div class="modal-card glass-panel score-card">
+      <div class="brand-tag">SKOR TABLOSU</div>
+      <h2>Puan Durumu</h2>
+      <div id="score-modal-body" class="score-modal-body"></div>
+      <button id="close-score-btn" type="button">Kapat</button>
+    </div>
+  </div>
+
+  <div id="table-app" class="table-wrapper hidden">
+    <header class="top-bar glass-bar">
+      <div class="room-info">
+        <span id="player-count" class="count-chip">0/4</span>
+        <select id="mode-select">
+          <option value="paired-closed" selected>Eşli Batak (Kapalı)</option>
+          <option value="auction">İhaleli Batak</option>
+          <option value="spades">Koz Maça</option>
+        </select>
+        <button id="start-game-btn" type="button" class="btn-glow">Oyunu Başlat</button>
+        <button id="open-score-btn" type="button" class="secondary-btn">Puan Durumu</button>
+        <span id="trump-badge" class="trump-badge">KOZ: BEKLENİYOR</span>
+      </div>
+
+      <div class="controls">
+        <div class="gift-trigger-wrap">
+          <button id="open-gift-btn" type="button" class="gift-trigger-btn">🎁 İkram Gönder</button>
+          <div id="gift-popover" class="gift-popover glass-panel hidden">
+            <div class="gift-popover-head">
+              <span>Kime İkram Gitsin?</span>
+              <button id="close-gift-btn" type="button" class="popover-close-btn" aria-label="Kapat">✕</button>
+            </div>
+            <select id="gift-target-select">
+              <option value="">Alıcı yok</option>
+            </select>
+            <div class="gift-popover-actions">
+              <button type="button" class="gift-btn" data-gift="tea">🍵 Çay</button>
+              <button type="button" class="gift-btn" data-gift="coffee">☕ Türk Kahvesi</button>
+              <button type="button" class="gift-btn" data-gift="zurna">🌯 Zurna Dürüm</button>
+            </div>
+          </div>
+        </div>
+        <button id="toggle-cam-btn" type="button" class="ghost-btn">Kamera</button>
+        <button id="toggle-mic-btn" type="button" class="ghost-btn">Mikrofon</button>
+      </div>
+    </header>
+
+    <div id="toast-bar" class="toast-bar hidden"></div>
+
+    <div id="bid-panel" class="action-panel hidden">
+      <span id="bid-prompt">İhale (Min 8):</span>
+      <input id="bid-input" type="number" min="8" max="13" value="8" />
+      <button id="place-bid-btn" type="button" class="btn-glow">İhale Ver</button>
+      <button id="pass-bid-btn" type="button" class="secondary-btn">Pas</button>
+    </div>
+
+    <div id="trump-panel" class="action-panel hidden">
+      <span>İhale sende! Koz rengini seç:</span>
+      <button type="button" class="trump-btn" data-suit="spades">♠ Maça</button>
+      <button type="button" class="trump-btn" data-suit="hearts">♥ Kupa</button>
+      <button type="button" class="trump-btn" data-suit="diamonds">♦ Karo</button>
+      <button type="button" class="trump-btn" data-suit="clubs">♣ Sinek</button>
+    </div>
+
+    <main class="felt-table">
+      <div class="felt-ring"></div>
+      <div id="seat-slot-1" class="table-slot slot-top"></div>
+
+      <div class="middle-row">
+        <div id="seat-slot-2" class="table-slot slot-left"></div>
+
+        <div id="center-pot" class="center-pot">
+          <div id="center-trump-banner" class="center-trump-banner">Koz: Bekleniyor</div>
+          <div id="trick-area" class="trick-area"></div>
+        </div>
+
+        <div id="seat-slot-4" class="table-slot slot-right"></div>
+      </div>
+
+      <div id="seat-slot-3" class="table-slot slot-bottom"></div>
+    </main>
+
+    <section class="hand-section glass-bar">
+      <div class="hand-header">
+        <span id="turn-indicator">Koltuklar bekleniyor...</span>
+        <span id="hand-count" class="count-chip">0 Kart</span>
+      </div>
+      <div id="hand-cards" class="hand-cards"></div>
+    </section>
+  </div>
+
+  <script src="/socket.io/socket.io.js"></script>
+  <script src="client.js"></script>
+</body>
+</html>
