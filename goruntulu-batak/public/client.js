@@ -107,6 +107,208 @@ const BOTTOM_ROW_ORDER = {
   spades: 1
 };
 
+let localStream = null;
+let selfId = null;
+let selfSeat = null;
+let isSpectator = false;
+let hostId = null;
+let currentRoomId = null;
+let currentRoomName = '';
+let pendingPasswordRoom = null;
+let camEnabled = true;
+let micEnabled = true;
+
+let roomsList = [];
+let seatsState = [];
+let spectatorsState = [];
+let remoteStreamsById = new Map();
+let myHand = [];
+let currentTurnSeat = null;
+let currentMode = 'paired-closed';
+let targetScore = 101;
+let currentTrump = null;
+let currentPhase = 'lobby';
+let currentTrick = [];
+let isCollectingTrick = false;
+let collectTrickTimer = null;
+let highestBid = 0;
+let highestBidderSeat = null;
+let hasAnyBid = false;
+let contractTeam = null;
+let contractTarget = 0;
+let tricksWonBySeat = { 1: 0, 2: 0, 3: 0, 4: 0 };
+let latestScores = { teamA: 0, teamB: 0, soloBySeat: { 1: 0, 2: 0, 3: 0, 4: 0 } };
+let activeGiftBySeat = { 1: null, 2: null, 3: null, 4: null };
+let activeCatTeaBySeat = { 1: null, 2: null, 3: null, 4: null };
+const catTeaTimersBySeat = {};
+
+const peerConnections = new Map();
+const pendingCandidatesById = new Map();
+const iceStateById = new Map();
+const makingOfferById = new Map();
+
+function isCurrentUserHost() {
+  return Boolean(selfId && hostId && selfId === hostId);
+}
+
+// Sadece masa kurucusuna özel kedi-çay kontrol elemanları
+const hostCatControls = (() => {
+  const anchor = openGiftBtn?.parentElement || document.querySelector('.controls-bar') || tableApp;
+  if (!anchor) return { wrapper: null, btn: null, popover: null, select: null };
+
+  const wrapper = document.createElement('div');
+  wrapper.id = 'host-cat-tea-wrapper';
+  wrapper.style.cssText = 'position:relative;display:none;align-items:center;';
+
+  const btn = document.createElement('button');
+  btn.type = 'button';
+  btn.id = 'host-cat-tea-btn';
+  btn.className = 'btn-glow';
+  btn.textContent = '🐱☕ Çaylı Kedi';
+  btn.title = 'Sadece masa sahibi: Seçilen oyuncunun önüne çay tutan dans eden kedi koy';
+
+  const popover = document.createElement('div');
+  popover.id = 'host-cat-tea-popover';
+  popover.className = 'hidden';
+  popover.style.cssText =
+    'position:absolute;bottom:calc(100% + 8px);right:0;z-index:60;min-width:210px;background:rgba(12,24,18,0.96);border:1px solid rgba(255,209,102,0.55);border-radius:12px;padding:10px;box-shadow:0 10px 24px rgba(0,0,0,0.55);display:flex;flex-direction:column;gap:8px;';
+
+  const title = document.createElement('div');
+  title.style.cssText = 'font-size:12px;font-weight:700;color:#ffd166;';
+  title.textContent = 'Kimin önüne çaylı kedi gelsin?';
+
+  const select = document.createElement('select');
+  select.id = 'host-cat-tea-target';
+  select.style.cssText =
+    'padding:6px 8px;border-radius:8px;background:#09130e;color:#fff;border:1px solid rgba(255,255,255,0.2);font-size:12px;';
+
+  const sendBtn = document.createElement('button');
+  sendBtn.type = 'button';
+  sendBtn.className = 'btn-glow';
+  sendBtn.textContent = 'Kediyi Sal (4.5sn)';
+
+  sendBtn.addEventListener('click', () => {
+    if (!isCurrentUserHost()) {
+      showToast('Bu şakayı sadece masa sahibi yapabilir.');
+      popover.classList.add('hidden');
+      return;
+    }
+    const targetSeat = Number(select.value);
+    if (!targetSeat) {
+      showToast('Masada kedi koyulacak başka bir oyuncu yok.');
+      return;
+    }
+    socket.emit('trigger-cat-tea', { toSeat: targetSeat });
+    popover.classList.add('hidden');
+  });
+
+  btn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    if (!isCurrentUserHost()) {
+      popover.classList.add('hidden');
+      return;
+    }
+    syncCatTeaTargetDropdown();
+    popover.classList.toggle('hidden');
+  });
+
+  popover.appendChild(title);
+  popover.appendChild(select);
+  popover.appendChild(sendBtn);
+  wrapper.appendChild(btn);
+  wrapper.appendChild(popover);
+
+  if (openGiftBtn && openGiftBtn.parentElement) {
+    openGiftBtn.parentElement.insertBefore(wrapper, openGiftBtn.nextSibling);
+  } else {
+    anchor.appendChild(wrapper);
+  }
+
+  return { wrapper, btn, popover, select };
+})();
+
+document.addEventListener('click', (e) => {
+  if (!hostCatControls.popover || hostCatControls.popover.classList.contains('hidden')) return;
+  if (!hostCatControls.popover.contains(e.target) && e.target !== hostCatControls.btn) {
+    hostCatControls.popover.classList.add('hidden');
+  }
+});
+
+function getDancingTeaCatSvg() {
+  return `
+    <svg class="cat-tea-svg" viewBox="0 0 80 80">
+      <polygon points="22,30 17,12 33,23" fill="#f4a261" stroke="#5c2c0c" stroke-width="2" />
+      <polygon points="58,30 63,12 47,23" fill="#f4a261" stroke="#5c2c0c" stroke-width="2" />
+      <polygon points="23,27 20,16 30,23" fill="#ffcad4" />
+      <polygon points="57,27 60,16 50,23" fill="#ffcad4" />
+      <ellipse cx="40" cy="34" rx="20" ry="16" fill="#f4a261" stroke="#5c2c0c" stroke-width="2" />
+      <ellipse cx="40" cy="56" rx="15" ry="13" fill="#f4a261" stroke="#5c2c0c" stroke-width="2" />
+      <ellipse cx="40" cy="57" rx="9" ry="8" fill="#ffe8d6" />
+      <circle cx="33" cy="33" r="2.7" fill="#1e1b18" />
+      <circle cx="47" cy="33" r="2.7" fill="#1e1b18" />
+      <polygon points="40,36 37,39 43,39" fill="#e76f51" />
+      <path d="M25,36 L15,34 M25,40 L15,41 M55,36 L65,34 M55,40 L65,41" stroke="#5c2c0c" stroke-width="1.6" stroke-linecap="round" />
+      <ellipse cx="31" cy="70" rx="6" ry="3.5" fill="#e76f51" stroke="#5c2c0c" stroke-width="1.6" />
+      <ellipse cx="49" cy="69" rx="6" ry="3.5" fill="#e76f51" stroke="#5c2c0c" stroke-width="1.6" />
+      <path d="M53,45 H67 L65,58 C64.5,60 55.5,60 55,58 Z" fill="#d62828" stroke="#ffd166" stroke-width="1.6" />
+      <path d="M67,48 Q71,48 71,52 Q71,55 66,55" fill="none" stroke="#ffd166" stroke-width="1.6" />
+      <path d="M57,41 Q55,37 58,34 M62,41 Q64,37 61,34" fill="none" stroke="#ffffff" stroke-width="1.6" stroke-linecap="round" opacity="0.85" />
+    </svg>
+  `;
+}
+
+function syncCatTeaTargetDropdown() {
+  const select = hostCatControls.select;
+  if (!select) return;
+  const prev = select.value;
+  select.innerHTML = '';
+
+  const candidates = seatsState.filter((s) => s.occupied && s.playerId !== selfId);
+  if (candidates.length === 0) {
+    const opt = document.createElement('option');
+    opt.value = '';
+    opt.textContent = 'Başka oyuncu yok';
+    select.appendChild(opt);
+    select.disabled = true;
+    return;
+  }
+
+  select.disabled = false;
+  candidates.forEach((s) => {
+    const opt = document.createElement('option');
+    opt.value = String(s.seat);
+    opt.textContent = `${s.name} (Koltuk ${s.seat})`;
+    select.appendChild(opt);
+  });
+
+  if (candidates.some((s) => String(s.seat) === prev)) {
+    select.value = prev;
+  }
+}
+
+function clearAllCatTeaTimers() {
+  Object.keys(catTeaTimersBySeat).forEach((k) => {
+    clearTimeout(catTeaTimersBySeat[k]);
+    delete catTeaTimersBySeat[k];
+  });
+  activeCatTeaBySeat = { 1: null, 2: null, 3: null, 4: null };
+}
+
+function showCatTeaOnSeat(seatNum, fromName, durationMs = 4500) {
+  if (!seatNum) return;
+  if (catTeaTimersBySeat[seatNum]) {
+    clearTimeout(catTeaTimersBySeat[seatNum]);
+  }
+  activeCatTeaBySeat[seatNum] = { fromName };
+  renderSeats();
+
+  catTeaTimersBySeat[seatNum] = setTimeout(() => {
+    activeCatTeaBySeat[seatNum] = null;
+    delete catTeaTimersBySeat[seatNum];
+    renderSeats();
+  }, durationMs);
+}
+
 function isRedSuit(suit) {
   return suit === 'hearts' || suit === 'diamonds';
 }
@@ -220,44 +422,6 @@ function getAnimatedGiftSvg(giftId) {
   `;
 }
 
-let localStream = null;
-let selfId = null;
-let selfSeat = null;
-let isSpectator = false;
-let hostId = null;
-let currentRoomId = null;
-let currentRoomName = '';
-let pendingPasswordRoom = null;
-let camEnabled = true;
-let micEnabled = true;
-
-let roomsList = [];
-let seatsState = [];
-let spectatorsState = [];
-let remoteStreamsById = new Map();
-let myHand = [];
-let currentTurnSeat = null;
-let currentMode = 'paired-closed';
-let targetScore = 101;
-let currentTrump = null;
-let currentPhase = 'lobby';
-let currentTrick = [];
-let isCollectingTrick = false;
-let collectTrickTimer = null;
-let highestBid = 0;
-let highestBidderSeat = null;
-let hasAnyBid = false;
-let contractTeam = null;
-let contractTarget = 0;
-let tricksWonBySeat = { 1: 0, 2: 0, 3: 0, 4: 0 };
-let latestScores = { teamA: 0, teamB: 0, soloBySeat: { 1: 0, 2: 0, 3: 0, 4: 0 } };
-let activeGiftBySeat = { 1: null, 2: null, 3: null, 4: null };
-
-const peerConnections = new Map();
-const pendingCandidatesById = new Map();
-const iceStateById = new Map();
-const makingOfferById = new Map();
-
 function resetPeerConnections() {
   for (const pc of peerConnections.values()) {
     try {
@@ -297,12 +461,23 @@ function showToast(message) {
 }
 
 function updateHostAndSpectatorControls() {
-  const amIHost = Boolean(selfId && hostId && selfId === hostId);
+  const amIHost = isCurrentUserHost();
+  const canHostTriggerCat = amIHost && !isSpectator;
   const occupiedCount = seatsState.filter((s) => s.occupied).length;
 
   startGameBtn.classList.toggle('hidden', !amIHost);
   startGameBtn.disabled = !amIHost || isSpectator || occupiedCount < 4;
   modeSelect.disabled = !amIHost || isSpectator;
+
+  if (hostCatControls.wrapper) {
+    hostCatControls.wrapper.style.display = canHostTriggerCat ? 'inline-flex' : 'none';
+  }
+  if (hostCatControls.btn) {
+    hostCatControls.btn.classList.toggle('hidden', !canHostTriggerCat);
+  }
+  if (!canHostTriggerCat && hostCatControls.popover) {
+    hostCatControls.popover.classList.add('hidden');
+  }
 
   if (spectatorCountEl) {
     spectatorCountEl.textContent = `👀 ${spectatorsState.length}`;
@@ -676,6 +851,33 @@ function attachStreamToSeatVideo(playerId, stream) {
   }
 }
 
+function appendSeatOverlays(card, seatInfo) {
+  const activeGift = activeGiftBySeat[seatInfo.seat];
+  if (activeGift && seatInfo.occupied) {
+    const stage = document.createElement('div');
+    stage.className = 'seat-gift-stage';
+    stage.innerHTML = `
+      <div class="gift-art-wrap">${getAnimatedGiftSvg(activeGift.gift.id)}</div>
+      <div class="gift-stage-text">
+        <span class="gift-stage-title">${activeGift.gift.label}</span>
+        <span class="gift-stage-from">${activeGift.fromName}'dan</span>
+      </div>
+    `;
+    card.appendChild(stage);
+  }
+
+  const activeCatTea = activeCatTeaBySeat[seatInfo.seat];
+  if (activeCatTea && seatInfo.occupied) {
+    const catBox = document.createElement('div');
+    catBox.className = 'cat-tea-overlay';
+    catBox.innerHTML = `
+      ${getDancingTeaCatSvg()}
+      <div class="cat-tea-label">Çaylı Kedi • ${activeCatTea.fromName}</div>
+    `;
+    card.appendChild(catBox);
+  }
+}
+
 function buildSeatCard(seatInfo) {
   const card = document.createElement('div');
   const isActive = currentTurnSeat && seatInfo.seat === currentTurnSeat;
@@ -739,20 +941,7 @@ function buildSeatCard(seatInfo) {
   card.appendChild(video);
   card.appendChild(footer);
   card.appendChild(meta);
-
-  const activeGift = activeGiftBySeat[seatInfo.seat];
-  if (activeGift && seatInfo.occupied) {
-    const stage = document.createElement('div');
-    stage.className = 'seat-gift-stage';
-    stage.innerHTML = `
-      <div class="gift-art-wrap">${getAnimatedGiftSvg(activeGift.gift.id)}</div>
-      <div class="gift-stage-text">
-        <span class="gift-stage-title">${activeGift.gift.label}</span>
-        <span class="gift-stage-from">${activeGift.fromName}'dan</span>
-      </div>
-    `;
-    card.appendChild(stage);
-  }
+  appendSeatOverlays(card, seatInfo);
 
   return card;
 }
@@ -836,33 +1025,9 @@ function renderSeats() {
         metaEl.textContent = baseMeta;
       }
 
-      const activeGift = activeGiftBySeat[info.seat];
-      const existingGiftStage = existingCard.querySelector('.seat-gift-stage');
-      if (activeGift && info.occupied) {
-        if (existingGiftStage) {
-          existingGiftStage.innerHTML = `
-            <div class="gift-art-wrap">${getAnimatedGiftSvg(activeGift.gift.id)}</div>
-            <div class="gift-stage-text">
-              <span class="gift-stage-title">${activeGift.gift.label}</span>
-              <span class="gift-stage-from">${activeGift.fromName}'dan</span>
-            </div>
-          `;
-        } else {
-          const stage = document.createElement('div');
-          stage.className = 'seat-gift-stage';
-          stage.innerHTML = `
-            <div class="gift-art-wrap">${getAnimatedGiftSvg(activeGift.gift.id)}</div>
-            <div class="gift-stage-text">
-              <span class="gift-stage-title">${activeGift.gift.label}</span>
-              <span class="gift-stage-from">${activeGift.fromName}'dan</span>
-            </div>
-          `;
-          existingCard.appendChild(stage);
-        }
-      } else if (existingGiftStage) {
-        existingGiftStage.remove();
-      }
-
+      existingCard.querySelector('.seat-gift-stage')?.remove();
+      existingCard.querySelector('.cat-tea-overlay')?.remove();
+      appendSeatOverlays(existingCard, info);
       return;
     }
 
@@ -885,6 +1050,7 @@ function renderSeats() {
   });
 
   syncGiftTargetDropdown();
+  syncCatTeaTargetDropdown();
 }
 
 async function safeAddIceCandidate(pc, cand) {
@@ -1180,6 +1346,7 @@ socket.on('room-joined', (data) => {
   seatModal.classList.remove('hidden');
 
   resetPeerConnections();
+  clearAllCatTeaTimers();
   currentRoomId = data.roomId;
   currentRoomName = data.roomName;
   selfId = data.selfId;
@@ -1199,6 +1366,7 @@ socket.on('room-joined', (data) => {
   if (joinSpectatorBtn) joinSpectatorBtn.disabled = false;
   modeSelect.value = currentMode;
   updateTrumpDisplay();
+  updateHostAndSpectatorControls();
   renderSeats();
 });
 
@@ -1206,6 +1374,7 @@ socket.on('left-room', () => {
   resetPeerConnections();
   clearTrickCollectTimer();
   clearTrickGifts();
+  clearAllCatTeaTimers();
   currentRoomId = null;
   currentRoomName = '';
   selfSeat = null;
@@ -1220,6 +1389,7 @@ socket.on('left-room', () => {
   roomModal.classList.remove('hidden');
   roomStatusMsg.textContent = '';
   if (joinSpectatorBtn) joinSpectatorBtn.disabled = false;
+  updateHostAndSpectatorControls();
 });
 
 socket.on('spectator-confirmed', (data) => {
@@ -1255,6 +1425,7 @@ socket.on('spectators-updated', (specs) => {
 socket.on('host-updated', ({ hostId: nextHostId, seats }) => {
   hostId = nextHostId || null;
   if (seats) seatsState = seats;
+  updateHostAndSpectatorControls();
   renderSeats();
 });
 
@@ -1302,6 +1473,11 @@ socket.on('gift-received', ({ fromName, toSeat, toName, gift }) => {
   activeGiftBySeat[toSeat] = { fromName, gift };
   showToast(`${fromName}, ${toName}'a ${gift.icon} ${gift.label} ikram etti!`);
   renderSeats();
+});
+
+socket.on('cat-tea-triggered', ({ fromName, toSeat, toName, durationMs }) => {
+  showCatTeaOnSeat(toSeat, fromName, durationMs || 4500);
+  showToast(`🐱☕ ${fromName}, ${toName}'ın önüne çaylı dans eden kedi bıraktı!`);
 });
 
 socket.on('round-started', (data) => {
