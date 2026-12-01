@@ -666,8 +666,7 @@ function syncPeerConnectionsForSeats() {
   seatsState.forEach((s) => {
     if (s.occupied && s.playerId && s.playerId !== selfId) {
       if (!peerConnections.has(s.playerId)) {
-        const shouldInitiate = String(selfId) > String(s.playerId);
-        createPeerConnection(s.playerId, shouldInitiate);
+        createPeerConnection(s.playerId, true);
       }
     }
   });
