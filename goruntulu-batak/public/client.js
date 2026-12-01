@@ -186,6 +186,7 @@ let activeGiftBySeat = { 1: null, 2: null, 3: null, 4: null };
 const peerConnections = new Map();
 const pendingCandidatesById = new Map();
 const iceStateById = new Map();
+const makingOfferById = new Map();
 
 function clearTrickCollectTimer() {
   if (collectTrickTimer) {
@@ -456,7 +457,7 @@ async function initMedia() {
   if (localStream) return true;
   try {
     localStream = await navigator.mediaDevices.getUserMedia({
-      video: true,
+      video: { width: { ideal: 320 }, height: { ideal: 240 }, frameRate: { ideal: 20, max: 24 } },
       audio: true
     });
     return true;
@@ -484,7 +485,9 @@ function attachStreamToSeatVideo(playerId, stream) {
     if (videoEl.srcObject !== stream) {
       videoEl.srcObject = stream;
     }
-    videoEl.play().catch(() => {});
+    if (videoEl.paused) {
+      videoEl.play().catch(() => {});
+    }
   }
 }
 
@@ -503,7 +506,9 @@ function buildSeatCard(seatInfo) {
     video.srcObject = localStream;
   } else if (seatInfo.playerId && remoteStreamsById.has(seatInfo.playerId)) {
     video.srcObject = remoteStreamsById.get(seatInfo.playerId);
-    video.play().catch(() => {});
+    if (video.paused) {
+      video.play().catch(() => {});
+    }
   }
 
   const teamTag =
@@ -571,19 +576,87 @@ function renderSeats() {
   const occupiedCount = seatsState.filter((s) => s.occupied).length;
   playerCountEl.textContent = `${occupiedCount}/4`;
 
-  [1, 2, 3, 4].forEach((sNum) => {
-    if (slotEls[sNum]) slotEls[sNum].innerHTML = '';
-  });
-
   [1, 2, 3, 4].forEach((seatNum) => {
     const info = seatsState.find((st) => st.seat === seatNum) || {
       seat: seatNum,
       occupied: false
     };
     const visualSlot = getVisualSlotBySeat(seatNum);
-    if (slotEls[visualSlot]) {
-      slotEls[visualSlot].appendChild(buildSeatCard(info));
+    const slotEl = slotEls[visualSlot];
+    if (!slotEl) return;
+
+    const existingCard = slotEl.querySelector('.seat-card');
+    const existingVideo = existingCard?.querySelector('video.seat-video');
+    const targetStream =
+      info.playerId === selfId
+        ? localStream
+        : info.playerId && remoteStreamsById.has(info.playerId)
+        ? remoteStreamsById.get(info.playerId)
+        : null;
+
+    if (
+      existingCard &&
+      existingVideo &&
+      existingCard.dataset.playerId === (info.playerId || '') &&
+      existingCard.dataset.occupied === String(Boolean(info.occupied))
+    ) {
+      const isActive = Boolean(currentTurnSeat && info.seat === currentTurnSeat);
+      existingCard.className = `seat-card ${isActive ? 'active-turn' : ''}`;
+
+      if (targetStream && existingVideo.srcObject !== targetStream) {
+        existingVideo.srcObject = targetStream;
+      }
+      if (existingVideo.srcObject && existingVideo.paused) {
+        existingVideo.play().catch(() => {});
+      }
+
+      const footerEl = existingCard.querySelector('.seat-footer');
+      const metaEl = existingCard.querySelector('.seat-meta');
+      const teamTag =
+        currentMode === 'paired-closed'
+          ? ` [T${info.seat === 1 || info.seat === 3 ? 'A' : 'B'}]`
+          : '';
+      if (footerEl) {
+        footerEl.textContent = info.occupied
+          ? `${info.name}${info.playerId === selfId ? ' (Sen)' : ''}${teamTag}`
+          : `Koltuk ${info.seat}${teamTag} • Boş`;
+      }
+      if (metaEl) {
+        let baseMeta = '';
+        if (currentMode === 'paired-closed') {
+          const teamKey = info.seat === 1 || info.seat === 3 ? 'teamA' : 'teamB';
+          const teamTricks =
+            teamKey === 'teamA'
+              ? (tricksWonBySeat[1] || 0) + (tricksWonBySeat[3] || 0)
+              : (tricksWonBySeat[2] || 0) + (tricksWonBySeat[4] || 0);
+          const targetText =
+            contractTeam === teamKey && contractTarget > 0 ? ` / Hedef ${contractTarget}` : '';
+          baseMeta = `Takım El: ${teamTricks}${targetText}`;
+        } else {
+          const soloTricks = tricksWonBySeat[info.seat] || 0;
+          const bidText =
+            highestBidderSeat === info.seat && highestBid > 0 ? ` • İhale: ${highestBid}` : '';
+          baseMeta = `Alınan: ${soloTricks}${bidText}`;
+        }
+        if (info.occupied && info.playerId && info.playerId !== selfId) {
+          const iceState = iceStateById.get(info.playerId) || 'bekleniyor';
+          const remoteStream = remoteStreamsById.get(info.playerId);
+          const hasTrack =
+            remoteStream && remoteStream.getTracks().length > 0
+              ? `var (${remoteStream.getTracks().length})`
+              : 'yok';
+          baseMeta = `${baseMeta} • ICE: ${iceState} • Track: ${hasTrack}`;
+        }
+        metaEl.textContent = baseMeta;
+      }
+      return;
     }
+
+    const newCard = buildSeatCard(info);
+    newCard.dataset.playerId = info.playerId || '';
+    newCard.dataset.occupied = String(Boolean(info.occupied));
+    slotEl.innerHTML = '';
+    slotEl.appendChild(newCard);
   });
 
   seatPickBtns.forEach((btn) => {
@@ -618,6 +691,24 @@ async function flushPendingCandidates(remoteId, pc) {
   }
 }
 
+async function sendOfferToPeer(remoteId, pc) {
+  if (!pc || pc.signalingState === 'closed' || makingOfferById.get(remoteId)) return;
+  try {
+    makingOfferById.set(remoteId, true);
+    const offer = await pc.createOffer({ offerToReceiveAudio: true, offerToReceiveVideo: true });
+    if (pc.signalingState !== 'stable') return;
+    await pc.setLocalDescription(offer);
+    socket.emit('webrtc-signal', {
+      targetId: remoteId,
+      signal: { sdp: pc.localDescription }
+    });
+  } catch (err) {
+    console.error('Offer hatası:', err);
+  } finally {
+    makingOfferById.set(remoteId, false);
+  }
+}
+
 function createPeerConnection(remoteId, isInitiator) {
   if (peerConnections.has(remoteId)) {
     return peerConnections.get(remoteId);
@@ -648,7 +739,10 @@ function createPeerConnection(remoteId, isInitiator) {
 
   pc.oniceconnectionstatechange = () => {
     iceStateById.set(remoteId, pc.iceConnectionState);
-    console.log(`ICE durumu (${remoteId}):`, pc.iceConnectionState);
+    if (pc.iceConnectionState === 'connected' || pc.iceConnectionState === 'completed') {
+      const stream = remoteStreamsById.get(remoteId);
+      if (stream) attachStreamToSeatVideo(remoteId, stream);
+    }
     renderSeats();
   };
 
@@ -662,15 +756,7 @@ function createPeerConnection(remoteId, isInitiator) {
   };
 
   if (isInitiator) {
-    pc.createOffer({ offerToReceiveAudio: true, offerToReceiveVideo: true })
-      .then((offer) => pc.setLocalDescription(offer))
-      .then(() => {
-        socket.emit('webrtc-signal', {
-          targetId: remoteId,
-          signal: { sdp: pc.localDescription }
-        });
-      })
-      .catch((err) => console.error('Offer hatası:', err));
+    sendOfferToPeer(remoteId, pc);
   }
 
   return pc;
@@ -681,7 +767,8 @@ function syncPeerConnectionsForSeats() {
   seatsState.forEach((s) => {
     if (s.occupied && s.playerId && s.playerId !== selfId) {
       if (!peerConnections.has(s.playerId)) {
-        createPeerConnection(s.playerId, true);
+        const shouldInitiate = String(selfId) > String(s.playerId);
+        createPeerConnection(s.playerId, shouldInitiate);
       }
     }
   });
@@ -1008,13 +1095,16 @@ socket.on('game-error', (msg) => {
 
 socket.on('webrtc-signal', async ({ senderId, signal }) => {
   const pc = createPeerConnection(senderId, false);
+  const polite = String(selfId) < String(senderId);
+
   try {
     if (signal.sdp) {
       const desc = signal.sdp;
 
       if (desc.type === 'offer') {
-        if (pc.signalingState !== 'stable') {
-          const polite = String(selfId) < String(senderId);
+        const offerCollision =
+          makingOfferById.get(senderId) || pc.signalingState !== 'stable';
+        if (offerCollision) {
           if (!polite) {
             return;
           }
@@ -1054,6 +1144,7 @@ socket.on('player-left', ({ leftId, seats }) => {
   remoteStreamsById.delete(leftId);
   pendingCandidatesById.delete(leftId);
   iceStateById.delete(leftId);
+  makingOfferById.delete(leftId);
   const pc = peerConnections.get(leftId);
   if (pc) {
     pc.close();
