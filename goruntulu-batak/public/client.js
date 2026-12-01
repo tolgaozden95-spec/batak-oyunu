@@ -151,14 +151,27 @@ function isCurrentUserHost() {
   return Boolean(selfId && hostId && selfId === hostId);
 }
 
-// Sadece masa kurucusuna özel kedi-çay kontrol elemanları
+function setGiftPopoverOpen(open) {
+  if (!giftPopover) return;
+  giftPopover.classList.toggle('hidden', !open);
+  giftPopover.style.display = open ? 'block' : 'none';
+}
+
+function isGiftPopoverOpen() {
+  if (!giftPopover) return false;
+  if (giftPopover.style.display) {
+    return giftPopover.style.display !== 'none';
+  }
+  return !giftPopover.classList.contains('hidden');
+}
+
 const hostCatControls = (() => {
   const anchor = openGiftBtn?.parentElement || document.querySelector('.controls-bar') || tableApp;
-  if (!anchor) return { wrapper: null, btn: null, popover: null, select: null, setOpen: () => {} };
+  if (!anchor) return { wrapper: null, btn: null, popover: null, select: null, setOpen: () => {}, isOpen: () => false };
 
   const wrapper = document.createElement('div');
   wrapper.id = 'host-cat-tea-wrapper';
-  wrapper.style.cssText = 'position:relative;display:none;align-items:center;';
+  wrapper.style.cssText = 'position:relative;display:none;align-items:center;z-index:40;';
 
   const btn = document.createElement('button');
   btn.type = 'button';
@@ -170,11 +183,13 @@ const hostCatControls = (() => {
   const popover = document.createElement('div');
   popover.id = 'host-cat-tea-popover';
   popover.style.cssText =
-    'position:fixed;bottom:76px;right:16px;z-index:9999;min-width:220px;background:rgba(12,24,18,0.98);border:1px solid rgba(255,209,102,0.65);border-radius:12px;padding:10px;box-shadow:0 12px 28px rgba(0,0,0,0.65);display:none;flex-direction:column;gap:8px;';
+    'position:fixed;bottom:82px;right:16px;z-index:9999;min-width:225px;background:rgba(12,24,18,0.98);border:1px solid rgba(255,209,102,0.75);border-radius:12px;padding:10px;box-shadow:0 12px 28px rgba(0,0,0,0.65);display:none;flex-direction:column;gap:8px;';
 
   const setOpen = (open) => {
     popover.style.display = open ? 'flex' : 'none';
   };
+
+  const isOpen = () => popover.style.display === 'flex';
 
   const title = document.createElement('div');
   title.style.cssText = 'font-size:12px;font-weight:700;color:#ffd166;';
@@ -213,9 +228,9 @@ const hostCatControls = (() => {
       setOpen(false);
       return;
     }
+    setGiftPopoverOpen(false);
     syncCatTeaTargetDropdown();
-    const isCurrentlyOpen = popover.style.display === 'flex';
-    setOpen(!isCurrentlyOpen);
+    setOpen(!isOpen());
   });
 
   popover.addEventListener('click', (e) => {
@@ -234,12 +249,19 @@ const hostCatControls = (() => {
     anchor.appendChild(wrapper);
   }
 
-  return { wrapper, btn, popover, select, setOpen };
+  return { wrapper, btn, popover, select, setOpen, isOpen };
 })();
 
 document.addEventListener('click', (e) => {
-  if (!hostCatControls.popover || hostCatControls.popover.style.display !== 'flex') return;
-  if (!hostCatControls.popover.contains(e.target) && e.target !== hostCatControls.btn) {
+  if (isGiftPopoverOpen() && giftPopover && !giftPopover.contains(e.target) && e.target !== openGiftBtn) {
+    setGiftPopoverOpen(false);
+  }
+  if (
+    hostCatControls.isOpen() &&
+    hostCatControls.popover &&
+    !hostCatControls.popover.contains(e.target) &&
+    e.target !== hostCatControls.btn
+  ) {
     hostCatControls.setOpen(false);
   }
 });
@@ -454,11 +476,6 @@ function clearTrickCollectTimer() {
 
 function clearTrickGifts() {
   activeGiftBySeat = { 1: null, 2: null, 3: null, 4: null };
-}
-
-function setGiftPopoverOpen(open) {
-  if (!giftPopover) return;
-  giftPopover.classList.toggle('hidden', !open);
 }
 
 function showToast(message) {
@@ -1250,25 +1267,26 @@ startGameBtn.addEventListener('click', () => {
 });
 
 openGiftBtn?.addEventListener('click', (e) => {
+  e.preventDefault();
   e.stopPropagation();
+  hostCatControls.setOpen(false);
   syncGiftTargetDropdown();
-  const willOpen = giftPopover.classList.contains('hidden');
-  setGiftPopoverOpen(willOpen);
+  setGiftPopoverOpen(!isGiftPopoverOpen());
 });
 
-closeGiftBtn?.addEventListener('click', () => {
+closeGiftBtn?.addEventListener('click', (e) => {
+  e.preventDefault();
+  e.stopPropagation();
   setGiftPopoverOpen(false);
 });
 
-document.addEventListener('click', (e) => {
-  if (!giftPopover || giftPopover.classList.contains('hidden')) return;
-  if (!giftPopover.contains(e.target) && e.target !== openGiftBtn) {
-    setGiftPopoverOpen(false);
-  }
+giftPopover?.addEventListener('click', (e) => {
+  e.stopPropagation();
 });
 
 giftBtns.forEach((btn) => {
-  btn.addEventListener('click', () => {
+  btn.addEventListener('click', (e) => {
+    e.stopPropagation();
     const targetSeat = Number(giftTargetSelect?.value);
     if (!targetSeat) {
       showToast('İkram göndermek için masada başka bir oyuncu seç.');
