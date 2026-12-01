@@ -47,7 +47,10 @@ const toggleCamBtn = document.getElementById('toggle-cam-btn');
 const toggleMicBtn = document.getElementById('toggle-mic-btn');
 
 const rtcConfig = {
-  iceServers: [{ urls: 'stun:stun.l.google.com:19302' }]
+  iceServers: [
+    { urls: 'stun:stun.l.google.com:19302' },
+    { urls: 'stun:stun1.l.google.com:19302' }
+  ]
 };
 
 const SUIT_SYMBOLS = {
@@ -449,8 +452,15 @@ async function initMedia() {
   if (localStream) return true;
   try {
     localStream = await navigator.mediaDevices.getUserMedia({
-      video: true,
-      audio: true
+      video: {
+        width: { ideal: 320, max: 480 },
+        height: { ideal: 240, max: 360 },
+        frameRate: { ideal: 15, max: 20 }
+      },
+      audio: {
+        echoCancellation: true,
+        noiseSuppression: true
+      }
     });
     return true;
   } catch (err) {
@@ -465,6 +475,19 @@ async function initMedia() {
   }
 }
 
+function ensureVideoPlays(videoEl, stream) {
+  if (!videoEl || !stream) return;
+  if (videoEl.srcObject !== stream) {
+    videoEl.srcObject = stream;
+  }
+  videoEl.onloadedmetadata = () => {
+    videoEl.play().catch(() => {});
+  };
+  if (videoEl.paused) {
+    videoEl.play().catch(() => {});
+  }
+}
+
 function attachStreamToSeatVideo(playerId, stream) {
   if (!playerId || !stream) return;
   const seatInfo = seatsState.find((s) => s.playerId === playerId);
@@ -474,12 +497,7 @@ function attachStreamToSeatVideo(playerId, stream) {
   if (!slotEl) return;
   const videoEl = slotEl.querySelector('video.seat-video');
   if (videoEl) {
-    if (videoEl.srcObject !== stream) {
-      videoEl.srcObject = stream;
-    }
-    if (videoEl.paused) {
-      videoEl.play().catch(() => {});
-    }
+    ensureVideoPlays(videoEl, stream);
   }
 }
 
@@ -495,12 +513,9 @@ function buildSeatCard(seatInfo) {
   video.muted = seatInfo.playerId === selfId;
 
   if (seatInfo.playerId === selfId && localStream) {
-    video.srcObject = localStream;
+    ensureVideoPlays(video, localStream);
   } else if (seatInfo.playerId && remoteStreamsById.has(seatInfo.playerId)) {
-    video.srcObject = remoteStreamsById.get(seatInfo.playerId);
-    if (video.paused) {
-      video.play().catch(() => {});
-    }
+    ensureVideoPlays(video, remoteStreamsById.get(seatInfo.playerId));
   }
 
   const teamTag =
@@ -595,11 +610,10 @@ function renderSeats() {
       const isActive = Boolean(currentTurnSeat && info.seat === currentTurnSeat);
       existingCard.className = `seat-card ${isActive ? 'active-turn' : ''}`;
 
-      if (targetStream && existingVideo.srcObject !== targetStream) {
-        existingVideo.srcObject = targetStream;
-      }
-      if (existingVideo.srcObject && existingVideo.paused) {
-        existingVideo.play().catch(() => {});
+      if (targetStream) {
+        ensureVideoPlays(existingVideo, targetStream);
+      } else if (!info.occupied && existingVideo.srcObject) {
+        existingVideo.srcObject = null;
       }
 
       const footerEl = existingCard.querySelector('.seat-footer');
@@ -731,7 +745,11 @@ async function sendOfferToPeer(remoteId, pc) {
 
 function createPeerConnection(remoteId, isInitiator) {
   if (peerConnections.has(remoteId)) {
-    return peerConnections.get(remoteId);
+    const existing = peerConnections.get(remoteId);
+    if (isInitiator && existing.signalingState === 'stable') {
+      sendOfferToPeer(remoteId, existing);
+    }
+    return existing;
   }
 
   const pc = new RTCPeerConnection(rtcConfig);
@@ -753,6 +771,10 @@ function createPeerConnection(remoteId, isInitiator) {
     if (event.track && !stream.getTracks().some((t) => t.id === event.track.id)) {
       stream.addTrack(event.track);
     }
+    event.track.onunmute = () => {
+      attachStreamToSeatVideo(remoteId, stream);
+      renderSeats();
+    };
     attachStreamToSeatVideo(remoteId, stream);
     renderSeats();
   };
@@ -762,6 +784,8 @@ function createPeerConnection(remoteId, isInitiator) {
     if (pc.iceConnectionState === 'connected' || pc.iceConnectionState === 'completed') {
       const stream = remoteStreamsById.get(remoteId);
       if (stream) attachStreamToSeatVideo(remoteId, stream);
+    } else if (pc.iceConnectionState === 'failed') {
+      sendOfferToPeer(remoteId, pc);
     }
     renderSeats();
   };
@@ -786,10 +810,8 @@ function syncPeerConnectionsForSeats() {
   if (!selfId) return;
   seatsState.forEach((s) => {
     if (s.occupied && s.playerId && s.playerId !== selfId) {
-      if (!peerConnections.has(s.playerId)) {
-        const shouldInitiate = String(selfId) > String(s.playerId);
-        createPeerConnection(s.playerId, shouldInitiate);
-      }
+      const shouldInitiate = String(selfId) > String(s.playerId);
+      createPeerConnection(s.playerId, shouldInitiate);
     }
   });
 }
@@ -920,6 +942,7 @@ socket.on('seat-confirmed', ({ selfId: id, selfSeat: seat, mode, phase, trumpSui
   if (scores) latestScores = scores;
   seatsState = seats || [];
   modeSelect.value = currentMode;
+  statusMsg.textContent = '';
 
   seatModal.classList.add('hidden');
   tableApp.classList.remove('hidden');
@@ -1110,10 +1133,17 @@ socket.on('game-reset', (msg) => {
 });
 
 socket.on('game-error', (msg) => {
+  statusMsg.textContent = msg;
   showToast(msg);
+  seatPickBtns.forEach((btn) => {
+    const btnSeat = Number(btn.dataset.seat);
+    const info = seatsState.find((s) => s.seat === btnSeat);
+    btn.disabled = Boolean(info && info.occupied);
+  });
 });
 
 socket.on('webrtc-signal', async ({ senderId, signal }) => {
+  if (!selfId || !senderId || senderId === selfId) return;
   const pc = createPeerConnection(senderId, false);
   const polite = String(selfId) < String(senderId);
 

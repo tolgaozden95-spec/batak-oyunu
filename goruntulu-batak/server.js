@@ -681,7 +681,7 @@ io.on('connection', (socket) => {
   });
 
   socket.on('webrtc-signal', ({ targetId, signal }) => {
-    if (!targetId || !signal) return;
+    if (!targetId || !signal || !io.sockets.sockets.get(targetId)) return;
     io.to(targetId).emit('webrtc-signal', {
       senderId: socket.id,
       signal
