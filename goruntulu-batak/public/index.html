@@ -19,31 +19,31 @@
 
   <!-- Adım 1: Giriş Öncesi Masa Oluşturma ve Seçme Ekranı -->
   <div id="room-modal" class="modal">
-    <div class="modal-card glass-panel" style="max-width: 520px; text-align: left;">
-      <div class="brand-tag" style="display: inline-block;">MASA LOBİSİ</div>
-      <h2 style="text-align: center;">Masa Oluştur veya Katıl</h2>
-      <p style="text-align: center;">Yeni bir özel masa açabilir veya açık masalardan birine girebilirsin.</p>
+    <div class="modal-card glass-panel room-lobby-card">
+      <div class="brand-tag">MASA LOBİSİ</div>
+      <h2 class="center-title">Masa Oluştur veya Katıl</h2>
+      <p class="center-sub">Yeni bir özel masa açabilir veya açık masalardan birine girebilirsin.</p>
 
-      <div style="background: rgba(8, 17, 13, 0.65); border: 1px solid rgba(255,255,255,0.12); border-radius: 12px; padding: 12px; margin-bottom: 14px;">
-        <div style="font-size: 12px; font-weight: 700; color: #ffd166; margin-bottom: 8px;">Yeni Masa Oluştur</div>
-        <input id="room-name-input" type="text" maxlength="24" placeholder="Masa adı (ör. Akşam Masası)..." style="margin-bottom: 8px;" />
-        <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 10px;">
-          <input id="room-pass-input" type="password" maxlength="20" placeholder="Şifre (opsiyonel)" style="margin-bottom: 0;" />
-          <select id="room-mode-select" style="background: #070f0b; color: #fff; border: 1px solid rgba(255,255,255,0.2); border-radius: 11px; padding: 0 10px; font-size: 13px;">
+      <div class="create-room-box">
+        <div class="create-room-label">Yeni Masa Oluştur</div>
+        <input id="room-name-input" type="text" maxlength="24" placeholder="Masa adı (ör. Akşam Masası)..." class="room-name-field" />
+        <div class="room-create-row">
+          <input id="room-pass-input" type="password" maxlength="20" placeholder="Şifre (opsiyonel)" class="room-pass-field" />
+          <select id="room-mode-select" class="room-mode-field">
             <option value="paired-closed" selected>Eşli Batak (Kapalı)</option>
             <option value="auction">İhaleli Batak</option>
             <option value="spades">Koz Maça</option>
           </select>
         </div>
-        <button id="create-room-btn" type="button" class="btn-glow" style="width: 100%; padding: 10px;">Masa Oluştur ve Gir</button>
+        <button id="create-room-btn" type="button" class="btn-glow full-width-btn">Masa Oluştur ve Gir</button>
       </div>
 
-      <div style="font-size: 12px; font-weight: 700; color: #bfd4c9; margin-bottom: 8px;">Açık Masalar</div>
-      <div id="rooms-list" style="display: flex; flex-direction: column; gap: 8px; max-height: 210px; overflow-y: auto;">
-        <div style="font-size: 12px; color: #9db8aa; text-align: center; padding: 12px;">Henüz açık masa yok. Yukarıdan yeni masa oluştur.</div>
+      <div class="open-rooms-label">Açık Masalar</div>
+      <div id="rooms-list" class="rooms-list">
+        <div class="rooms-empty">Henüz açık masa yok. Yukarıdan yeni masa oluştur.</div>
       </div>
 
-      <p id="room-status-msg" class="status-text" style="text-align: center;"></p>
+      <p id="room-status-msg" class="status-text center-title"></p>
     </div>
   </div>
 
@@ -54,9 +54,9 @@
       <h2 id="password-modal-title">Masa Şifresi</h2>
       <p>Bu masaya girmek için masa şifresini yaz.</p>
       <input id="join-pass-input" type="password" maxlength="20" placeholder="Masa şifresi..." />
-      <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 8px;">
-        <button id="cancel-pass-btn" type="button" class="secondary-btn" style="padding: 10px;">İptal</button>
-        <button id="confirm-pass-btn" type="button" class="btn-glow" style="padding: 10px;">Masaya Gir</button>
+      <div class="pass-actions-grid">
+        <button id="cancel-pass-btn" type="button" class="secondary-btn pass-action-btn">İptal</button>
+        <button id="confirm-pass-btn" type="button" class="btn-glow pass-action-btn">Masaya Gir</button>
       </div>
       <p id="password-status-msg" class="status-text"></p>
     </div>
@@ -81,11 +81,11 @@
         <button type="button" class="seat-pick-btn" data-seat="4">Koltuk 4 • Takım B</button>
       </div>
 
-      <button id="join-spectator-btn" type="button" class="secondary-btn" style="width: 100%; margin-top: 10px; padding: 10px;">
+      <button id="join-spectator-btn" type="button" class="secondary-btn spectator-join-btn">
         👀 İzleyici Olarak Gir
       </button>
 
-      <button id="back-to-rooms-btn" type="button" class="ghost-btn" style="width: 100%; margin-top: 8px; padding: 8px;">
+      <button id="back-to-rooms-btn" type="button" class="ghost-btn back-rooms-btn">
         ← Masalar Listesine Dön
       </button>
 
@@ -144,11 +144,16 @@
 
     <div id="toast-bar" class="toast-bar hidden"></div>
 
-    <div id="bid-panel" class="action-panel hidden">
-      <span id="bid-prompt">İhale (Min 8):</span>
-      <input id="bid-input" type="number" min="8" max="13" value="8" />
-      <button id="place-bid-btn" type="button" class="btn-glow">İhale Ver</button>
-      <button id="pass-bid-btn" type="button" class="secondary-btn">Pas</button>
+    <div id="bid-panel" class="bid-dock hidden">
+      <div class="bid-dock-title">İHALEYE GİR</div>
+      <div id="bid-quick-grid" class="bid-quick-grid">
+        <button type="button" class="bid-num-btn" data-bid="8">8</button>
+        <button type="button" class="bid-num-btn" data-bid="9">9</button>
+        <button type="button" class="bid-num-btn" data-bid="10">10</button>
+        <button type="button" class="bid-num-btn" data-bid="11">11</button>
+      </div>
+      <div id="bid-sub-info" class="bid-sub-info">İlk ihale: En az 8 girebilirsin</div>
+      <button id="pass-bid-btn" type="button" class="bid-pass-btn">PAS</button>
     </div>
 
     <div id="trump-panel" class="action-panel hidden">

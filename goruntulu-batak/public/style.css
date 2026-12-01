@@ -77,6 +77,104 @@ body {
   text-align: center;
 }
 
+.room-lobby-card {
+  max-width: 520px;
+  text-align: left;
+}
+
+.center-title,
+.center-sub {
+  text-align: center;
+}
+
+.create-room-box {
+  background: rgba(8, 17, 13, 0.65);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 12px;
+  padding: 12px;
+  margin-bottom: 14px;
+}
+
+.create-room-label {
+  font-size: 12px;
+  font-weight: 700;
+  color: #ffd166;
+  margin-bottom: 8px;
+}
+
+.room-name-field {
+  margin-bottom: 8px !important;
+}
+
+.room-create-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.room-pass-field {
+  margin-bottom: 0 !important;
+}
+
+.room-mode-field {
+  background: #070f0b;
+  color: #fff;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  border-radius: 11px;
+  padding: 0 10px;
+  font-size: 13px;
+}
+
+.full-width-btn {
+  width: 100%;
+  padding: 10px !important;
+}
+
+.open-rooms-label {
+  font-size: 12px;
+  font-weight: 700;
+  color: #bfd4c9;
+  margin-bottom: 8px;
+}
+
+.rooms-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 210px;
+  overflow-y: auto;
+}
+
+.rooms-empty {
+  font-size: 12px;
+  color: #9db8aa;
+  text-align: center;
+  padding: 12px;
+}
+
+.pass-actions-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.pass-action-btn {
+  padding: 10px !important;
+}
+
+.spectator-join-btn {
+  width: 100%;
+  margin-top: 10px;
+  padding: 10px !important;
+}
+
+.back-rooms-btn {
+  width: 100%;
+  margin-top: 8px;
+  padding: 8px !important;
+}
+
 .brand-tag {
   display: inline-block;
   font-size: 11px;
@@ -368,6 +466,105 @@ body {
   text-align: center;
 }
 
+/* Kartları kapatmayan büyük İHALEYE GİR paneli */
+.bid-dock {
+  position: relative;
+  z-index: 12;
+  width: min(420px, calc(100vw - 24px));
+  margin: 6px auto 4px;
+  padding: 12px 14px;
+  border-radius: 16px;
+  background: rgba(10, 22, 16, 0.94);
+  border: 1px solid rgba(255, 209, 102, 0.35);
+  box-shadow: 0 14px 32px rgba(0, 0, 0, 0.55);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  flex-shrink: 0;
+}
+
+.bid-dock-title {
+  font-size: 16px;
+  font-weight: 900;
+  letter-spacing: 1.2px;
+  color: #ffd166;
+  text-align: center;
+}
+
+.bid-quick-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+  width: 100%;
+}
+
+.bid-num-btn {
+  min-height: 46px;
+  border-radius: 10px;
+  border: 2px solid rgba(255, 255, 255, 0.22);
+  background: #f7faf8;
+  color: #0b1610;
+  font-size: 18px;
+  font-weight: 900;
+  cursor: pointer;
+  transition: transform 0.12s ease, background 0.15s ease, border-color 0.15s ease;
+}
+
+.bid-num-btn:hover:not(:disabled) {
+  background: #ffe082;
+  border-color: #ffd166;
+  transform: translateY(-2px);
+}
+
+.bid-num-btn:active:not(:disabled) {
+  transform: scale(0.96);
+  background: #2bb673;
+  color: #07130d;
+}
+
+.bid-num-btn:disabled {
+  opacity: 0.28;
+  background: rgba(255, 255, 255, 0.12);
+  color: #b7d1c3;
+  border-color: rgba(255, 255, 255, 0.08);
+  cursor: not-allowed;
+}
+
+.bid-sub-info {
+  font-size: 11px;
+  color: #c5dbd0;
+  text-align: center;
+}
+
+.bid-pass-btn {
+  width: 100%;
+  max-width: 220px;
+  min-height: 42px;
+  border-radius: 11px;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  background: rgba(200, 62, 59, 0.25);
+  color: #ffe3e2;
+  font-size: 15px;
+  font-weight: 900;
+  letter-spacing: 1px;
+  cursor: pointer;
+  transition: background 0.15s ease, transform 0.12s ease;
+}
+
+.bid-pass-btn:hover:not(:disabled) {
+  background: rgba(200, 62, 59, 0.45);
+}
+
+.bid-pass-btn:active:not(:disabled) {
+  transform: scale(0.97);
+}
+
+.bid-pass-btn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
 .action-panel {
   display: flex;
   flex-wrap: wrap;
@@ -381,16 +578,6 @@ body {
   border-radius: 12px;
   z-index: 5;
   max-width: 94vw;
-}
-
-#bid-input {
-  width: 64px;
-  padding: 5px 8px;
-  border-radius: 7px;
-  border: 1px solid rgba(255, 255, 255, 0.22);
-  background: #0b1410;
-  color: #fff;
-  font-weight: 700;
 }
 
 .trump-btn {
@@ -568,6 +755,8 @@ body {
 }
 
 .hand-section {
+  position: relative;
+  z-index: 10;
   border-top: 1px solid rgba(255, 255, 255, 0.1);
   padding: 10px 16px 14px;
 }
@@ -824,6 +1013,11 @@ body {
     font-size: 20px;
   }
 
+  .room-create-row,
+  .pass-actions-grid {
+    grid-template-columns: 1fr;
+  }
+
   .seat-picker {
     grid-template-columns: 1fr;
     gap: 8px;
@@ -881,6 +1075,32 @@ body {
   .trick-item .playing-card {
     width: 48px;
     height: 70px;
+  }
+
+  .bid-dock {
+    width: calc(100vw - 16px);
+    padding: 10px 10px;
+    gap: 8px;
+    margin: 4px auto 2px;
+  }
+
+  .bid-dock-title {
+    font-size: 14px;
+  }
+
+  .bid-quick-grid {
+    gap: 6px;
+  }
+
+  .bid-num-btn {
+    min-height: 42px;
+    font-size: 16px;
+    border-radius: 9px;
+  }
+
+  .bid-pass-btn {
+    min-height: 38px;
+    font-size: 14px;
   }
 
   .hand-row {

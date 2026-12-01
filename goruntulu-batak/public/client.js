@@ -50,10 +50,9 @@ const trumpBadge = document.getElementById('trump-badge');
 const centerTrumpBanner = document.getElementById('center-trump-banner');
 const toastBar = document.getElementById('toast-bar');
 const bidPanel = document.getElementById('bid-panel');
-const bidPrompt = document.getElementById('bid-prompt');
-const bidInput = document.getElementById('bid-input');
-const placeBidBtn = document.getElementById('place-bid-btn');
+const bidSubInfo = document.getElementById('bid-sub-info');
 const passBidBtn = document.getElementById('pass-bid-btn');
+const bidNumBtns = document.querySelectorAll('.bid-num-btn');
 const trumpPanel = document.getElementById('trump-panel');
 const trumpBtns = document.querySelectorAll('.trump-btn');
 const openGiftBtn = document.getElementById('open-gift-btn');
@@ -271,7 +270,7 @@ function renderRoomsList() {
 
   if (!roomsList || roomsList.length === 0) {
     roomsListEl.innerHTML =
-      '<div style="font-size: 12px; color: #9db8aa; text-align: center; padding: 12px;">Henüz açık masa yok. Yukarıdan yeni masa oluştur.</div>';
+      '<div class="rooms-empty">Henüz açık masa yok. Yukarıdan yeni masa oluştur.</div>';
     return;
   }
 
@@ -469,17 +468,25 @@ function updateTurnUI() {
       : '4 koltuk dolunca masa kurucusu oyunu başlatabilir.';
   } else if (currentPhase === 'bidding') {
     const minBid = hasAnyBid ? highestBid + 1 : 8;
-    bidInput.min = String(minBid);
-    if (Number(bidInput.value) < minBid) {
-      bidInput.value = String(minBid);
+
+    if (bidSubInfo) {
+      bidSubInfo.textContent = hasAnyBid
+        ? `Mevcut ihale: ${highestBid} • En az ${minBid} girebilirsin`
+        : 'İlk ihale: En az 8 girebilirsin';
     }
-    bidPrompt.textContent = hasAnyBid
-      ? `Mevcut: ${highestBid} (Min ${minBid}):`
-      : 'İlk ihale (Min 8):';
+
+    bidNumBtns.forEach((btn) => {
+      const val = Number(btn.dataset.bid);
+      btn.disabled = !isMyTurn || val < minBid;
+    });
+
+    if (passBidBtn) {
+      passBidBtn.disabled = !isMyTurn;
+    }
 
     if (isMyTurn) {
       bidPanel.classList.remove('hidden');
-      turnIndicator.textContent = `İhale sırası sende! (En az ${minBid} veya Pas)`;
+      turnIndicator.textContent = `İhale sırası sende! Sayı seç veya PAS de.`;
     } else {
       turnIndicator.textContent = `İhale sırası: ${turnName}`;
     }
@@ -921,7 +928,6 @@ function syncPeerConnectionsForSeats() {
   });
 }
 
-// Masa Oluşturma ve Şifre Olayları
 createRoomBtn?.addEventListener('click', () => {
   roomStatusMsg.textContent = '';
   socket.emit('create-room', {
@@ -1032,11 +1038,15 @@ giftBtns.forEach((btn) => {
   });
 });
 
-placeBidBtn.addEventListener('click', () => {
-  socket.emit('place-bid', Number(bidInput.value));
+bidNumBtns.forEach((btn) => {
+  btn.addEventListener('click', () => {
+    const bidVal = Number(btn.dataset.bid);
+    if (!bidVal) return;
+    socket.emit('place-bid', bidVal);
+  });
 });
 
-passBidBtn.addEventListener('click', () => {
+passBidBtn?.addEventListener('click', () => {
   socket.emit('pass-bid');
 });
 
