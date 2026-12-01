@@ -184,6 +184,7 @@ let latestScores = { teamA: 0, teamB: 0, soloBySeat: { 1: 0, 2: 0, 3: 0, 4: 0 } 
 let activeGiftBySeat = { 1: null, 2: null, 3: null, 4: null };
 
 const peerConnections = new Map();
+const pendingCandidatesById = new Map();
 
 function clearTrickCollectTimer() {
   if (collectTrickTimer) {
@@ -586,6 +587,19 @@ function renderSeats() {
   syncGiftTargetDropdown();
 }
 
+async function flushPendingCandidates(remoteId, pc) {
+  const list = pendingCandidatesById.get(remoteId);
+  if (!list || list.length === 0) return;
+  pendingCandidatesById.delete(remoteId);
+  for (const cand of list) {
+    try {
+      await pc.addIceCandidate(new RTCIceCandidate(cand));
+    } catch (err) {
+      console.error('Bekleyen ICE adayı eklenemedi:', err);
+    }
+  }
+}
+
 function createPeerConnection(remoteId, isInitiator) {
   if (peerConnections.has(remoteId)) {
     return peerConnections.get(remoteId);
@@ -638,7 +652,9 @@ function syncPeerConnectionsForSeats() {
   if (!selfId) return;
   seatsState.forEach((s) => {
     if (s.occupied && s.playerId && s.playerId !== selfId) {
-      createPeerConnection(s.playerId, true);
+      // Sadece ID'si büyük olan taraf otomatik offer başlatsın ki iki taraf aynı anda çakışmasın
+      const shouldInitiate = String(selfId) > String(s.playerId);
+      createPeerConnection(s.playerId, shouldInitiate);
     }
   });
 }
@@ -966,17 +982,39 @@ socket.on('webrtc-signal', async ({ senderId, signal }) => {
   const pc = createPeerConnection(senderId, false);
   try {
     if (signal.sdp) {
-      await pc.setRemoteDescription(new RTCSessionDescription(signal.sdp));
-      if (signal.sdp.type === 'offer') {
+      const desc = signal.sdp;
+
+      if (desc.type === 'offer') {
+        if (pc.signalingState !== 'stable') {
+          const polite = String(selfId) < String(senderId);
+          if (!polite) {
+            return;
+          }
+          await pc.setLocalDescription({ type: 'rollback' });
+        }
+        await pc.setRemoteDescription(new RTCSessionDescription(desc));
+        await flushPendingCandidates(senderId, pc);
         const answer = await pc.createAnswer();
         await pc.setLocalDescription(answer);
         socket.emit('webrtc-signal', {
           targetId: senderId,
           signal: { sdp: pc.localDescription }
         });
+      } else if (desc.type === 'answer') {
+        if (pc.signalingState !== 'have-local-offer') {
+          return;
+        }
+        await pc.setRemoteDescription(new RTCSessionDescription(desc));
+        await flushPendingCandidates(senderId, pc);
       }
     } else if (signal.candidate) {
-      await pc.addIceCandidate(new RTCIceCandidate(signal.candidate));
+      if (pc.remoteDescription && pc.remoteDescription.type) {
+        await pc.addIceCandidate(new RTCIceCandidate(signal.candidate));
+      } else {
+        const queue = pendingCandidatesById.get(senderId) || [];
+        queue.push(signal.candidate);
+        pendingCandidatesById.set(senderId, queue);
+      }
     }
   } catch (err) {
     console.error('Sinyal işleme hatası:', err);
@@ -986,6 +1024,7 @@ socket.on('webrtc-signal', async ({ senderId, signal }) => {
 socket.on('player-left', ({ leftId, seats }) => {
   seatsState = seats || seatsState;
   remoteStreamsById.delete(leftId);
+  pendingCandidatesById.delete(leftId);
   const pc = peerConnections.get(leftId);
   if (pc) {
     pc.close();
