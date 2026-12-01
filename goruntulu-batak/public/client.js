@@ -409,6 +409,7 @@ function buildRowContainer(cards, rowClass, canPlay) {
 
   const total = cards.length;
   const mid = (total - 1) / 2;
+  const isCompactMobile = window.innerWidth <= 480;
 
   cards.forEach((card, index) => {
     const cardEl = createCardElement(card, canPlay, (selectedCard) => {
@@ -416,8 +417,8 @@ function buildRowContainer(cards, rowClass, canPlay) {
     });
 
     const offset = total > 1 ? (index - mid) / mid : 0;
-    const rotDeg = offset * 5;
-    const yOffset = Math.pow(offset, 2) * 5;
+    const rotDeg = isCompactMobile ? offset * 2.5 : offset * 5;
+    const yOffset = isCompactMobile ? Math.pow(offset, 2) * 2.5 : Math.pow(offset, 2) * 5;
 
     cardEl.style.setProperty('--fan-rot', `${rotDeg.toFixed(2)}deg`);
     cardEl.style.setProperty('--fan-y', `${yOffset.toFixed(2)}px`);

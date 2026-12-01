@@ -13,6 +13,7 @@ body {
   color: #f3f8f5;
   overflow-x: hidden;
   position: relative;
+  -webkit-tap-highlight-color: transparent;
 }
 
 .hidden {
@@ -379,6 +380,7 @@ body {
   padding: 8px 14px;
   border-radius: 12px;
   z-index: 5;
+  max-width: 94vw;
 }
 
 #bid-input {
@@ -539,6 +541,7 @@ body {
   background: rgba(0, 0, 0, 0.35);
   padding: 6px 14px;
   border-radius: 999px;
+  text-align: center;
 }
 
 .trick-area {
@@ -577,6 +580,7 @@ body {
   margin: 0 auto 8px;
   font-size: 13px;
   color: #d6e8de;
+  gap: 8px;
 }
 
 .hand-rows {
@@ -668,6 +672,7 @@ body {
   justify-content: center;
   z-index: 60;
   pointer-events: none;
+  padding: 16px;
 }
 
 .slam-banner {
@@ -677,6 +682,7 @@ body {
   padding: 18px 26px;
   text-align: center;
   color: #fff;
+  max-width: 92vw;
 }
 
 .slam-title {
@@ -710,23 +716,204 @@ body {
   }
 }
 
+/* Dikey telefon ve tablet düzeni (820px ve altı) */
 @media (max-width: 820px) {
+  .top-bar {
+    padding: 8px 10px;
+    gap: 6px;
+  }
+
+  .room-info,
+  .controls {
+    width: 100%;
+    justify-content: space-between;
+    gap: 6px;
+  }
+
+  .controls {
+    justify-content: flex-start;
+  }
+
+  .gift-popover {
+    position: fixed;
+    top: 86px;
+    left: 50%;
+    right: auto;
+    transform: translateX(-50%);
+    width: min(280px, calc(100vw - 24px));
+  }
+
+  .toast-bar {
+    top: 86px;
+    font-size: 12px;
+    padding: 7px 12px;
+  }
+
+  .felt-table {
+    padding: 8px 10px;
+    gap: 8px;
+  }
+
+  .felt-ring {
+    inset: 12px 4%;
+    border-radius: 36px;
+  }
+
   .middle-row {
     grid-template-columns: 1fr 1fr;
+    gap: 8px;
   }
 
   .center-pot {
     grid-column: 1 / -1;
     order: 3;
+    min-height: 126px;
+    padding: 10px;
+    gap: 8px;
   }
 
   .seat-card {
     max-width: 100%;
+    border-radius: 12px;
+  }
+
+  .seat-video {
+    height: 88px;
+  }
+
+  .hand-section {
+    padding: 8px 8px calc(12px + env(safe-area-inset-bottom, 0px));
+  }
+
+  .hand-header {
+    font-size: 12px;
+    margin-bottom: 6px;
+  }
+
+  .hand-rows {
+    gap: 6px;
+  }
+
+  .hand-row {
+    min-height: 78px;
   }
 
   .playing-card {
     width: 54px;
     height: 78px;
     margin-left: -16px;
+  }
+
+  .card-suit-center {
+    font-size: 19px;
+  }
+
+  .slam-title {
+    font-size: 18px;
+  }
+}
+
+/* Dar dikey telefon ekranları (480px ve altı) */
+@media (max-width: 480px) {
+  .modal-card {
+    padding: 18px 14px;
+    border-radius: 14px;
+  }
+
+  .modal-card h2 {
+    font-size: 20px;
+  }
+
+  .seat-picker {
+    grid-template-columns: 1fr;
+    gap: 8px;
+  }
+
+  .btn-glow,
+  .secondary-btn,
+  .ghost-btn,
+  .gift-trigger-btn {
+    padding: 6px 9px;
+    font-size: 11px;
+  }
+
+  .count-chip,
+  .trump-badge {
+    font-size: 11px;
+    padding: 4px 8px;
+  }
+
+  #mode-select {
+    padding: 5px 8px;
+    font-size: 11px;
+  }
+
+  .seat-video {
+    height: 78px;
+  }
+
+  .seat-footer {
+    font-size: 11px;
+    padding: 4px 7px 2px;
+  }
+
+  .seat-meta {
+    font-size: 10px;
+    padding: 0 7px 5px;
+  }
+
+  .center-pot {
+    min-height: 112px;
+    padding: 8px;
+    border-radius: 14px;
+  }
+
+  .center-trump-banner {
+    font-size: 11px;
+    padding: 5px 10px;
+  }
+
+  .trick-area {
+    min-height: 76px;
+    gap: 6px;
+  }
+
+  .trick-item .playing-card {
+    width: 48px;
+    height: 70px;
+  }
+
+  .hand-row {
+    min-height: 74px;
+  }
+
+  .playing-card {
+    width: 48px;
+    height: 72px;
+    margin-left: -14px;
+    border-radius: 8px;
+    padding: 4px;
+  }
+
+  .playing-card.playable:active {
+    transform: translateY(-8px) rotate(0deg);
+  }
+
+  .card-corner {
+    font-size: 11px;
+  }
+
+  .card-suit-center {
+    font-size: 17px;
+  }
+
+  .action-panel {
+    padding: 7px 10px;
+    gap: 6px;
+  }
+
+  .trump-btn {
+    padding: 5px 8px;
+    font-size: 11px;
   }
 }
