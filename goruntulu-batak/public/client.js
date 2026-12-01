@@ -470,6 +470,20 @@ async function initMedia() {
   }
 }
 
+function attachStreamToSeatVideo(playerId, stream) {
+  if (!playerId || !stream) return;
+  const seatInfo = seatsState.find((s) => s.playerId === playerId);
+  if (!seatInfo) return;
+  const visualSlot = getVisualSlotBySeat(seatInfo.seat);
+  const slotEl = slotEls[visualSlot];
+  if (!slotEl) return;
+  const videoEl = slotEl.querySelector('video.seat-video');
+  if (videoEl && videoEl.srcObject !== stream) {
+    videoEl.srcObject = stream;
+    videoEl.play().catch(() => {});
+  }
+}
+
 function buildSeatCard(seatInfo) {
   const card = document.createElement('div');
   const isActive = currentTurnSeat && seatInfo.seat === currentTurnSeat;
@@ -485,6 +499,7 @@ function buildSeatCard(seatInfo) {
     video.srcObject = localStream;
   } else if (seatInfo.playerId && remoteStreamsById.has(seatInfo.playerId)) {
     video.srcObject = remoteStreamsById.get(seatInfo.playerId);
+    video.play().catch(() => {});
   }
 
   const teamTag =
@@ -586,11 +601,13 @@ function createPeerConnection(remoteId, isInitiator) {
   }
 
   pc.ontrack = (event) => {
-    const [stream] = event.streams;
-    if (stream) {
-      remoteStreamsById.set(remoteId, stream);
-      renderSeats();
-    }
+    const stream = (event.streams && event.streams[0]) || new MediaStream([event.track]);
+    remoteStreamsById.set(remoteId, stream);
+    attachStreamToSeatVideo(remoteId, stream);
+  };
+
+  pc.oniceconnectionstatechange = () => {
+    console.log(`ICE durumu (${remoteId}):`, pc.iceConnectionState);
   };
 
   pc.onicecandidate = (event) => {
