@@ -538,8 +538,12 @@ function buildSeatCard(seatInfo) {
 
   if (seatInfo.occupied && seatInfo.playerId && seatInfo.playerId !== selfId) {
     const iceState = iceStateById.get(seatInfo.playerId) || 'bekleniyor';
-    const hasTrack = remoteStreamsById.has(seatInfo.playerId) ? 'var' : 'yok';
-    meta.textContent = `${meta.textContent} • ICE: ${iceState} (${hasTrack})`;
+    const remoteStream = remoteStreamsById.get(seatInfo.playerId);
+    const hasTrack =
+      remoteStream && remoteStream.getTracks().length > 0
+        ? `var (${remoteStream.getTracks().length})`
+        : 'yok';
+    meta.textContent = `${meta.textContent} • ICE: ${iceState} • Track: ${hasTrack}`;
   }
 
   card.appendChild(video);
@@ -596,16 +600,21 @@ function renderSeats() {
   syncGiftTargetDropdown();
 }
 
+async function safeAddIceCandidate(pc, cand) {
+  if (!pc || pc.signalingState === 'closed' || !cand) return;
+  try {
+    await pc.addIceCandidate(new RTCIceCandidate(cand));
+  } catch (err) {
+    console.warn('ICE adayı atlandı:', err?.message || err);
+  }
+}
+
 async function flushPendingCandidates(remoteId, pc) {
   const list = pendingCandidatesById.get(remoteId);
   if (!list || list.length === 0) return;
   pendingCandidatesById.delete(remoteId);
   for (const cand of list) {
-    try {
-      await pc.addIceCandidate(new RTCIceCandidate(cand));
-    } catch (err) {
-      console.error('Bekleyen ICE adayı eklenemedi:', err);
-    }
+    await safeAddIceCandidate(pc, cand);
   }
 }
 
@@ -615,13 +624,6 @@ function createPeerConnection(remoteId, isInitiator) {
   }
 
   const pc = new RTCPeerConnection(rtcConfig);
-  console.log('PeerConnection oluşturuldu:', {
-    remoteId,
-    isInitiator,
-    hasLocalStream: Boolean(localStream),
-    videoTracks: localStream ? localStream.getVideoTracks().length : 0,
-    audioTracks: localStream ? localStream.getAudioTracks().length : 0
-  });
   peerConnections.set(remoteId, pc);
   iceStateById.set(remoteId, pc.iceConnectionState || 'new');
 
@@ -632,8 +634,14 @@ function createPeerConnection(remoteId, isInitiator) {
   }
 
   pc.ontrack = (event) => {
-    const stream = (event.streams && event.streams[0]) || new MediaStream([event.track]);
-    remoteStreamsById.set(remoteId, stream);
+    let stream = remoteStreamsById.get(remoteId);
+    if (!stream) {
+      stream = (event.streams && event.streams[0]) || new MediaStream();
+      remoteStreamsById.set(remoteId, stream);
+    }
+    if (event.track && !stream.getTracks().some((t) => t.id === event.track.id)) {
+      stream.addTrack(event.track);
+    }
     attachStreamToSeatVideo(remoteId, stream);
     renderSeats();
   };
@@ -654,7 +662,7 @@ function createPeerConnection(remoteId, isInitiator) {
   };
 
   if (isInitiator) {
-    pc.createOffer()
+    pc.createOffer({ offerToReceiveAudio: true, offerToReceiveVideo: true })
       .then((offer) => pc.setLocalDescription(offer))
       .then(() => {
         socket.emit('webrtc-signal', {
@@ -669,16 +677,6 @@ function createPeerConnection(remoteId, isInitiator) {
 }
 
 function syncPeerConnectionsForSeats() {
-  console.log('syncPeerConnectionsForSeats çalıştı:', {
-    selfId,
-    selfSeat,
-    seats: seatsState.map((s) => ({
-      seat: s.seat,
-      occupied: s.occupied,
-      playerId: s.playerId
-    }))
-  });
-
   if (!selfId) return;
   seatsState.forEach((s) => {
     if (s.occupied && s.playerId && s.playerId !== selfId) {
@@ -1039,7 +1037,7 @@ socket.on('webrtc-signal', async ({ senderId, signal }) => {
       }
     } else if (signal.candidate) {
       if (pc.remoteDescription && pc.remoteDescription.type) {
-        await pc.addIceCandidate(new RTCIceCandidate(signal.candidate));
+        await safeAddIceCandidate(pc, signal.candidate);
       } else {
         const queue = pendingCandidatesById.get(senderId) || [];
         queue.push(signal.candidate);
