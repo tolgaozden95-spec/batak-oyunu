@@ -185,6 +185,7 @@ let activeGiftBySeat = { 1: null, 2: null, 3: null, 4: null };
 
 const peerConnections = new Map();
 const pendingCandidatesById = new Map();
+const iceStateById = new Map();
 
 function clearTrickCollectTimer() {
   if (collectTrickTimer) {
@@ -479,8 +480,10 @@ function attachStreamToSeatVideo(playerId, stream) {
   const slotEl = slotEls[visualSlot];
   if (!slotEl) return;
   const videoEl = slotEl.querySelector('video.seat-video');
-  if (videoEl && videoEl.srcObject !== stream) {
-    videoEl.srcObject = stream;
+  if (videoEl) {
+    if (videoEl.srcObject !== stream) {
+      videoEl.srcObject = stream;
+    }
     videoEl.play().catch(() => {});
   }
 }
@@ -531,6 +534,12 @@ function buildSeatCard(seatInfo) {
     const bidText =
       highestBidderSeat === seatInfo.seat && highestBid > 0 ? ` • İhale: ${highestBid}` : '';
     meta.textContent = `Alınan: ${soloTricks}${bidText}`;
+  }
+
+  if (seatInfo.occupied && seatInfo.playerId && seatInfo.playerId !== selfId) {
+    const iceState = iceStateById.get(seatInfo.playerId) || 'bekleniyor';
+    const hasTrack = remoteStreamsById.has(seatInfo.playerId) ? 'var' : 'yok';
+    meta.textContent = `${meta.textContent} • ICE: ${iceState} (${hasTrack})`;
   }
 
   card.appendChild(video);
@@ -607,6 +616,7 @@ function createPeerConnection(remoteId, isInitiator) {
 
   const pc = new RTCPeerConnection(rtcConfig);
   peerConnections.set(remoteId, pc);
+  iceStateById.set(remoteId, pc.iceConnectionState || 'new');
 
   if (localStream) {
     localStream.getTracks().forEach((track) => {
@@ -618,10 +628,13 @@ function createPeerConnection(remoteId, isInitiator) {
     const stream = (event.streams && event.streams[0]) || new MediaStream([event.track]);
     remoteStreamsById.set(remoteId, stream);
     attachStreamToSeatVideo(remoteId, stream);
+    renderSeats();
   };
 
   pc.oniceconnectionstatechange = () => {
+    iceStateById.set(remoteId, pc.iceConnectionState);
     console.log(`ICE durumu (${remoteId}):`, pc.iceConnectionState);
+    renderSeats();
   };
 
   pc.onicecandidate = (event) => {
@@ -652,9 +665,10 @@ function syncPeerConnectionsForSeats() {
   if (!selfId) return;
   seatsState.forEach((s) => {
     if (s.occupied && s.playerId && s.playerId !== selfId) {
-      // Sadece ID'si büyük olan taraf otomatik offer başlatsın ki iki taraf aynı anda çakışmasın
-      const shouldInitiate = String(selfId) > String(s.playerId);
-      createPeerConnection(s.playerId, shouldInitiate);
+      if (!peerConnections.has(s.playerId)) {
+        const shouldInitiate = String(selfId) > String(s.playerId);
+        createPeerConnection(s.playerId, shouldInitiate);
+      }
     }
   });
 }
@@ -1025,6 +1039,7 @@ socket.on('player-left', ({ leftId, seats }) => {
   seatsState = seats || seatsState;
   remoteStreamsById.delete(leftId);
   pendingCandidatesById.delete(leftId);
+  iceStateById.delete(leftId);
   const pc = peerConnections.get(leftId);
   if (pc) {
     pc.close();
